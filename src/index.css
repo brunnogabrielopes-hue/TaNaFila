@@ -1,0 +1,55 @@
+@import 'tailwindcss';
+
+@font-face { font-family: 'Poppins:Regular'; src: url('https://static.figma.com/font/Poppins-Regular_6') format('woff2'); font-style: normal; font-weight: 400; font-display: swap; }
+@font-face { font-family: 'Poppins:Medium'; src: url('https://static.figma.com/font/Poppins-Medium_6') format('woff2'); font-style: normal; font-weight: 500; font-display: swap; }
+@font-face { font-family: 'Poppins:SemiBold'; src: url('https://static.figma.com/font/Poppins-SemiBold_6') format('woff2'); font-style: normal; font-weight: 600; font-display: swap; }
+@font-face { font-family: 'Poppins:Bold'; src: url('https://static.figma.com/font/Poppins-Bold_6') format('woff2'); font-style: normal; font-weight: 700; font-display: swap; }
+@font-face { font-family: 'Noto Sans Math:Regular'; src: url('https://static.figma.com/font/NotoSansMath-Regular_1') format('woff2'); font-style: normal; font-weight: 400; font-display: swap; }
+@font-face { font-family: 'Noto Sans Symbols2:Regular'; src: url('https://static.figma.com/font/NotoSansSymbols2-Regular_5') format('woff2'); font-style: normal; font-weight: 400; font-display: swap; }
+@font-face { font-family: 'Noto Sans Symbols:Medium'; src: url('https://static.figma.com/font/NotoSansSymbols-VF_2') format('woff2'); font-style: normal; font-weight: 500; font-display: swap; }
+@font-face { font-family: 'Noto Sans:Medium'; src: url('https://static.figma.com/font/NotoSans-VF_3') format('woff2'); font-style: normal; font-weight: 500; font-display: swap; }
+
+@theme {
+  --color-ink: #16324f;
+  --color-muted: #53677b;
+  --color-green: #00c26e;
+  --color-pine: #006d40;
+  --color-mint: #e9faf1;
+  --color-canvas: #f7f9fc;
+  --color-line: #d9e2ec;
+  --font-regular: 'Poppins:Regular', sans-serif;
+  --font-medium: 'Poppins:Medium', sans-serif;
+  --font-semibold: 'Poppins:SemiBold', sans-serif;
+  --font-bold: 'Poppins:Bold', sans-serif;
+}
+
+@utility font-medium-weight { font-family: var(--font-medium); font-weight: 500; }
+@utility font-semibold-weight { font-family: var(--font-semibold); font-weight: 600; }
+@utility font-bold-weight { font-family: var(--font-bold); font-weight: 700; }
+
+@layer base {
+  html {
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  body { @apply bg-white font-regular text-ink text-sm; }
+  button:not(:disabled) { cursor: pointer; }
+  :disabled { cursor: not-allowed; }
+
+  :where(a, button, input, select, textarea, summary, [role='button'], [role='tab']):focus-visible {
+    outline: 2px solid currentColor;
+    outline-offset: 2px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      scroll-behavior: auto !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+}

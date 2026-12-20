@@ -1,0 +1,20 @@
+<svg preserveAspectRatio="none" overflow="visible" style="display: block;" width="141" height="173" viewBox="0 0 141 173" fill="none" xmlns="http://www.w3.org/2000/svg">
+<g id="barbershop">
+<path id="Vector" d="M11 14C11 7.33333 14.3333 4 21 4H122C128.667 4 132 7.33333 132 14V170H11V14Z" fill="#F7EDD9"/>
+<path id="Vector_2" d="M117 14H132V170H117V14Z" fill="#E9D9BA"/>
+<path id="Vector_3" d="M36 54C36 50.6667 37.6667 49 41 49H106C109.333 49 111 50.6667 111 54V168H36V54Z" fill="#16324F"/>
+<path id="Vector_4" d="M45 59H100V159H45V59Z" fill="#35566A"/>
+<path id="Vector_5" d="M51 65H94V117H51V65Z" fill="#84BCA5"/>
+<path id="Vector_6" d="M51 65H75L51 98V65Z" fill="#BDD9BA"/>
+<path id="Vector_7" d="M84 74H87V103" stroke-width="3" stroke-linecap="round" stroke="#F7EDD9"/>
+<path id="Vector_8" d="M51 126H94V152H51V126Z" fill="#16324F"/>
+<path id="Vector_9" d="M99 120C101 120 102 121 102 123V134C102 136 101 137 99 137C97 137 96 136 96 134V123C96 121 97 120 99 120Z" fill="#F6C553"/>
+<path id="Vector_10" d="M28 164H119L128 173H20L28 164Z" fill="#D9C8AA"/>
+<path id="Vector_11" d="M11 0H130C132.667 0 134 1.66667 134 5V11H7V5C7 1.66667 8.33333 0 11 0Z" fill="#16324F"/>
+<path id="Vector_12" d="M11 8H130L141 34H0L11 8Z" fill="#00C26E"/>
+<path id="Vector_13" d="M24 8H39L34 34H14L24 8Z" fill="#009D60"/>
+<path id="Vector_14" d="M66 8H80L84 34H63L66 8Z" fill="#009D60"/>
+<path id="Vector_15" d="M106 8H120L131 34H110L106 8Z" fill="#009D60"/>
+<path id="Vector_16" d="M0 33H141V40C141 44.6667 137.667 47 131 47C124.333 47 121 44.6667 121 40C121 44.6667 117.667 47 111 47C104.333 47 101 44.6667 101 40C101 44.6667 97.6667 47 91 47C84.3333 47 81 44.6667 81 40C81 44.6667 77.6667 47 71 47C64.3333 47 61 44.6667 61 40C61 44.6667 57.6667 47 51 47C44.3333 47 41 44.6667 41 40C41 44.6667 37.6667 47 31 47C24.3333 47 21 44.6667 21 40C21 44.6667 17.6667 47 11 47C3.66667 47 0 44.6667 0 40V33Z" fill="#00C26E"/>
+</g>
+</svg>
