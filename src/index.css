@@ -1,9 +1,9 @@
 @import 'tailwindcss';
+@import '@fontsource/poppins/latin-400.css';
+@import '@fontsource/poppins/latin-500.css';
+@import '@fontsource/poppins/latin-600.css';
+@import '@fontsource/poppins/latin-700.css';
 
-@font-face { font-family: 'Poppins:Regular'; src: url('https://static.figma.com/font/Poppins-Regular_6') format('woff2'); font-style: normal; font-weight: 400; font-display: swap; }
-@font-face { font-family: 'Poppins:Medium'; src: url('https://static.figma.com/font/Poppins-Medium_6') format('woff2'); font-style: normal; font-weight: 500; font-display: swap; }
-@font-face { font-family: 'Poppins:SemiBold'; src: url('https://static.figma.com/font/Poppins-SemiBold_6') format('woff2'); font-style: normal; font-weight: 600; font-display: swap; }
-@font-face { font-family: 'Poppins:Bold'; src: url('https://static.figma.com/font/Poppins-Bold_6') format('woff2'); font-style: normal; font-weight: 700; font-display: swap; }
 @font-face { font-family: 'Noto Sans Math:Regular'; src: url('https://static.figma.com/font/NotoSansMath-Regular_1') format('woff2'); font-style: normal; font-weight: 400; font-display: swap; }
 @font-face { font-family: 'Noto Sans Symbols2:Regular'; src: url('https://static.figma.com/font/NotoSansSymbols2-Regular_5') format('woff2'); font-style: normal; font-weight: 400; font-display: swap; }
 @font-face { font-family: 'Noto Sans Symbols:Medium'; src: url('https://static.figma.com/font/NotoSansSymbols-VF_2') format('woff2'); font-style: normal; font-weight: 500; font-display: swap; }
@@ -17,10 +17,10 @@
   --color-mint: #e9faf1;
   --color-canvas: #f7f9fc;
   --color-line: #d9e2ec;
-  --font-regular: 'Poppins:Regular', sans-serif;
-  --font-medium: 'Poppins:Medium', sans-serif;
-  --font-semibold: 'Poppins:SemiBold', sans-serif;
-  --font-bold: 'Poppins:Bold', sans-serif;
+  --font-regular: 'Poppins', sans-serif;
+  --font-medium: 'Poppins', sans-serif;
+  --font-semibold: 'Poppins', sans-serif;
+  --font-bold: 'Poppins', sans-serif;
 }
 
 @utility font-medium-weight { font-family: var(--font-medium); font-weight: 500; }

@@ -82,6 +82,16 @@ function Photo({ file, label, className }: { file: string; label: string; classN
     : <img src={`${assetPathPrefix}/${file}`} alt={label} className={`block object-cover ${className}`} onError={() => setFailed(true)} />
 }
 
+function BellArt({ size = 44 }: { size?: number }) {
+  return <svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="#16324f" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" /><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" /><path d="M12 2v1" /></svg>
+}
+
+function Glyph({ kind }: { kind: 'shield' | 'help' }) {
+  return <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#006d40" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+    {kind === 'shield' ? <><path d="M12 3l7 3v5c0 5-3.5 8-7 10-3.5-2-7-5-7-10V6l7-3z" /><path d="M9 12l2 2 4-4" /></> : <><circle cx="12" cy="12" r="9" /><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.4-1 1-1 1.7" /><path d="M12 17h.01" /></>}
+  </svg>
+}
+
 function Brand({ mode = 'small' }: { mode?: 'hero' | 'small' | 'auth' }) {
   return <div className={`flex items-center gap-[10px] ${mode === 'hero' ? 'flex-col gap-[35px]' : ''}`}>
     <div className={mode === 'hero' ? 'grid size-[114px] place-items-center rounded-[35px] bg-mint' : ''}>
@@ -280,7 +290,6 @@ export default function App() {
   function confirmArrival(ticket: Ticket) {
     setTickets(previous => previous.map(row => row.id === ticket.id ? { ...row, arriving: true } : row))
     notify(`Você avisou a ${shops[ticket.shopId].name} que está a caminho.`)
-    setMessage('Aviso enviado. A equipe já sabe que você está vindo.')
   }
 
   async function sharePosition(ticket: Ticket) {
@@ -499,7 +508,6 @@ export default function App() {
     content = <div className="mx-auto w-full max-w-[1000px] px-6 pb-10 pt-3">
       <header className="flex min-h-[68px] flex-wrap items-center justify-between gap-x-3 gap-y-1">
         <div className="flex flex-wrap items-center gap-x-3"><Brand /><button className="min-h-11 font-medium font-medium-weight text-xs text-pine hover:underline" onClick={() => setModal('location')}>Vila Mariana <span className="[font-family:'Poppins:Medium','Noto_Sans_Math:Regular','Noto_Sans_Symbols2:Regular','Noto_Sans_Symbols:Medium','Noto_Sans:Medium',sans-serif]">⌄</span></button></div>
-        <button onClick={() => openBusinessLogin('home')} className="flex min-h-11 items-center gap-2 rounded-xl border border-line bg-white px-3 font-semibold-weight text-pine hover:bg-mint"><Icon name="summaryScissors" />Acessar como barbearia</button>
       </header>
       <div className="mb-3 mt-3 space-y-2">
         <h1 className="break-words font-bold font-bold-weight text-[24px] leading-tight tracking-[-0.5px]">Seu tempo vale mais, {name}.</h1>
@@ -606,7 +614,7 @@ export default function App() {
           {shopBarbers.length > 0 && <div className="space-y-2.5" role="group" aria-label="Barbeiros disponíveis">
             <p className="font-medium font-medium-weight text-[11px] text-muted">Conheça quem está atendendo hoje</p>
             {shopBarbers.map(({ index, ...item }) => <button key={index} onClick={() => { setChoose(true); setBarber(index) }} aria-pressed={choose && barber === index} className={`flex min-h-[72px] w-full items-center gap-3 rounded-[14px] border p-3 text-left ${choose && barber === index ? 'border-pine bg-mint' : 'border-transparent bg-white hover:border-line'}`}>
-              {item.image ? <Photo file={item.image} label={item.name} className="size-[46px] shrink-0 rounded-full" /> : <span className="grid size-[46px] shrink-0 place-items-center rounded-full bg-mint"><Icon name="person" /></span>}<span className="min-w-0 flex-1 break-words"><span className="block font-semibold-weight text-sm">{item.name}</span><span className="mt-1 block text-sm text-muted">{item.description}</span></span><span className="shrink-0 text-right"><span className="block font-semibold-weight">{estimate(shopId, index)} min</span></span>
+              {item.image ? <Photo file={item.image} label={item.name} className="size-[46px] shrink-0 rounded-full" /> : <span className="grid size-[46px] shrink-0 place-items-center rounded-full bg-mint"><Icon name="person" /></span>}<span className="min-w-0 flex-1 break-words"><span className="block font-semibold-weight text-[13px]">{item.name}</span><span className="mt-0.5 block text-[11px] text-muted">{item.description}</span></span><span className="shrink-0 text-right"><span className="block font-semibold-weight text-[13px]">{estimate(shopId, index)} min</span><span className="block text-[9px] text-muted">em média</span></span>
             </button>)}
           </div>}
           <div className="mt-auto space-y-4 pt-8"><Note icon="noteClock" title="Seu lugar, sem horário marcado.">É fila virtual: a previsão acompanha o ritmo dos atendimentos.</Note><Button icon="arrow" onClick={() => go('confirm')}>Continuar</Button></div>
@@ -754,7 +762,9 @@ export default function App() {
     const ahead = ticket ? peopleAhead(ticket.shopId, ticket) : 0
     const minutes = ticket ? estimate(ticket.shopId, ticket.barber, ticket) : 0
     const forecast = timeLabel(Date.now() + minutes * 60000)
-    const barberPhoto = ticket && ticketShop?.open === undefined && ticket.barber !== null ? barbers[ticket.barber]?.image ?? '' : ''
+    const assignedBarber = ticket && ticketShop?.open === undefined ? ticket.barber ?? 0 : null
+    const barberPhoto = assignedBarber !== null ? barbers[assignedBarber]?.image ?? '' : ''
+    const calledBarber = assignedBarber !== null ? barbers[assignedBarber].name : ticket ? barberName(ticket) : ''
     const banner = message && <p role="status" className="rounded-xl bg-mint p-4 text-pine">{message}</p>
     const live = <span className="flex items-center gap-1.5 font-semibold font-semibold-weight text-xs text-pine"><Icon name="dot" />Ao vivo</span>
     if (!ticket || !ticketShop) {
@@ -767,17 +777,16 @@ export default function App() {
     } else if (ticket.status === 'called') {
       content = <div className="pt-3"><Header title="Chegou sua vez" back={() => go('home')} />
         <section className={`${column} space-y-5 pb-10 pt-3`}>
-          {banner}
           <div className="flex flex-col items-center gap-3 rounded-[28px] bg-mint px-6 py-10 text-center">
-            <span className="grid size-[86px] place-items-center rounded-[26px] bg-green"><Icon name="bell" /></span>
+            <span className="grid size-[86px] place-items-center rounded-[26px] bg-green"><BellArt size={46} /></span>
             <p className="font-semibold font-semibold-weight text-xs text-pine">A espera acabou</p>
             <h1 className={`${heading} text-[34px]`}>É sua vez!</h1>
             <p className="text-base text-muted">Dirija-se à barbearia.</p>
           </div>
           <div className={`${card} space-y-4 p-5`}>
             <div className="flex items-center gap-3">
-              <Photo file={barberPhoto} label={barberName(ticket)} className="size-12 shrink-0 rounded-full" />
-              <div className="min-w-0 flex-1"><p className="break-words font-semibold font-semibold-weight">{barberName(ticket)}</p><p className="text-xs text-pine">Está te esperando</p></div>
+              <Photo file={barberPhoto} label={calledBarber} className="size-12 shrink-0 rounded-full" />
+              <div className="min-w-0 flex-1"><p className="break-words font-semibold font-semibold-weight">{calledBarber}</p><p className="text-xs text-pine">Está te esperando</p></div>
               <Icon name="scissors" />
             </div>
             <hr className="border-line" />
@@ -807,9 +816,9 @@ export default function App() {
       content = <div className="pt-3"><Header title="A fila andou" back={() => go('home')} action={live} />
         <section className={`${column} space-y-5 pb-10 pt-3 text-center`}>
           {banner}
-          <span className="mx-auto grid size-[104px] place-items-center rounded-full bg-[#fff6d6]"><Icon name="bell" /></span>
+          <span className="mx-auto grid size-[84px] place-items-center rounded-[26px] bg-[#fff6d6]"><BellArt size={40} /></span>
           <p className="mx-auto w-fit rounded-full bg-[#fff6d6] px-3 py-1.5 font-semibold font-semibold-weight text-xs text-[#7a5a00]">Pode ir se preparando</p>
-          <h1 className={`${heading} text-[32px]`}>Você está a caminho?</h1>
+          <h1 className={heading}>Você está a caminho?</h1>
           <p className="text-muted">{ahead === 0 ? 'Você é o próximo a ser atendido.' : `Falta${ahead === 1 ? '' : 'm'} apenas ${ahead} ${ahead === 1 ? 'cliente' : 'clientes'} para seu atendimento.`}</p>
           <div className={`${card} space-y-4 p-5 text-left`}>
             <div className="flex items-end justify-between gap-3">
@@ -819,7 +828,7 @@ export default function App() {
             <hr className="border-line" />
             <div className="flex items-center gap-2 text-xs text-muted"><Icon name="pin" /><span>Barbearia</span><span className="font-semibold font-semibold-weight text-ink">{ticketShop.name.replace('Barbearia ', '')} • {ticketShop.distance}</span></div>
           </div>
-          <Note icon="check" title="Seu lugar continua guardado.">Avise se está vindo para a equipe se preparar.</Note>
+          <div className="text-left"><Note icon="check" title="Seu lugar continua guardado.">Avise se está vindo para a equipe se preparar.</Note></div>
           <Button icon="arrow" onClick={() => confirmArrival(ticket)}>Estou a caminho</Button>
           <button type="button" onClick={() => setModal('cancel')} className="min-h-11 w-full font-semibold font-semibold-weight">Não poderei comparecer</button>
         </section>
@@ -838,25 +847,27 @@ export default function App() {
               <div><p className="font-bold font-bold-weight text-lg">{forecast}</p><p className="text-[11px] text-muted">Previsão</p></div>
             </div>
             <div className="h-1.5 overflow-hidden rounded-full bg-white"><div className="h-full rounded-full bg-green" style={{ width: `${Math.max(10, 100 - ahead * 20)}%` }} /></div>
-            <p className="text-xs text-pine">{ahead === 0 ? 'Você é o próximo' : `${peopleLabel(ahead)} na sua frente`} • seu lugar está guardado</p>
+            <p className="text-[11px] text-pine">{ahead === 0 ? 'Você é o próximo' : `${peopleLabel(ahead)} na sua frente`} • seu lugar está guardado</p>
           </div>
           <section className="space-y-2">
             <div className="flex items-center justify-between"><h2 className="font-semibold font-semibold-weight">Quem está na fila</h2><span className="text-[11px] text-pine">Atualizado às {timeLabel(Date.now())}</span></div>
-            <ul className={`${card} divide-y divide-line overflow-hidden`}>
-              {Array.from({ length: visible }, (_, index) => <li key={index} className="flex items-center gap-3 p-3.5"><span className="grid size-7 place-items-center rounded-lg bg-canvas font-semibold font-semibold-weight text-xs">{index + 1}</span><span className="flex-1">Cliente {index + 1}</span><span className="text-xs text-muted">{index === 0 ? 'Próximo' : 'Aguardando'}</span></li>)}
-              {ahead > visible && <li className="p-3.5 text-center text-xs text-muted">e mais {peopleLabel(ahead - visible)}</li>}
-              <li className="flex items-center gap-3 bg-mint p-3.5"><span className="grid size-7 place-items-center rounded-lg bg-green font-semibold font-semibold-weight text-xs">{ahead + 1}</span><span className="flex-1 font-semibold font-semibold-weight">Você</span><span className="text-xs text-pine">Seu lugar</span></li>
+            <ul className={`${card} space-y-1 p-2`}>
+              {Array.from({ length: visible }, (_, index) => <li key={index} className="flex items-center gap-3 px-2 py-1.5"><span className="grid size-6 place-items-center rounded-md bg-canvas font-semibold font-semibold-weight text-[11px]">{index + 1}</span><span className="flex-1 text-xs">Cliente {index + 1}</span><span className="text-[10px] text-muted">{index === 0 ? 'Próximo' : 'Aguardando'}</span></li>)}
+              {ahead > visible && <li className="p-2 text-center text-xs text-muted">e mais {peopleLabel(ahead - visible)}</li>}
+              <li className="flex items-center gap-3 rounded-[10px] bg-mint px-2 py-1.5"><span className="grid size-6 place-items-center rounded-md bg-green font-semibold font-semibold-weight text-[11px]">{ahead + 1}</span><span className="flex-1 text-xs font-semibold font-semibold-weight">Você</span><span className="text-[10px] text-pine">Seu lugar</span></li>
             </ul>
           </section>
-          <Note icon="bell" title={ticket.arriving ? 'Você avisou que está a caminho.' : ahead <= 2 ? 'Sua vez está chegando.' : 'Seu lugar está guardado.'}>{ticket.arriving ? 'A equipe já sabe que você está vindo.' : 'Avisamos você quando estiver chegando a sua vez.'}</Note>
-          {ticketShop.open === undefined && <Button kind="secondary" icon="arrow" onClick={() => {
-            const remaining = Math.max(0, counts[ticket.shopId] - 1)
-            setCounts(previous => previous.map((count, index) => index === ticket.shopId ? Math.max(0, count - 1) : count))
-            if (remaining > 1) notify(`A fila andou! ${peopleLabel(remaining)} na sua frente.`)
-          }}>Simular avanço da fila</Button>}
-          {ticket.shopId === businessId && <Button kind="secondary" onClick={() => openBusinessLogin('queues')}>Acessar como barbearia</Button>}
+          <Note icon="bell" title={ticket.arriving ? 'Você avisou que está a caminho.' : ahead <= 3 ? 'Sua vez está chegando.' : 'Seu lugar está guardado.'}>{ticket.arriving ? 'A equipe já sabe que você está vindo.' : 'Avisamos você quando estiver chegando a sua vez.'}</Note>
           <Button kind="secondary" onClick={() => sharePosition(ticket)}>Compartilhar posição</Button>
           <button type="button" onClick={() => setModal('cancel')} className="min-h-11 w-full font-semibold font-semibold-weight text-[#982a32]">Sair da fila</button>
+          {(ticketShop.open === undefined || ticket.shopId === businessId) && <div className="space-y-3 border-t border-dashed border-line pt-4"><p className="text-center text-[10px] text-muted">Somente na demonstração</p>
+          {ticketShop.open === undefined && <Button kind="secondary" icon="arrow" onClick={() => {
+              const remaining = Math.max(0, counts[ticket.shopId] - 1)
+              setCounts(previous => previous.map((count, index) => index === ticket.shopId ? Math.max(0, count - 1) : count))
+              if (remaining > 1) notify(`A fila andou! ${peopleLabel(remaining)} na sua frente.`)
+            }}>Simular avanço da fila</Button>}
+            {ticket.shopId === businessId && <Button kind="secondary" onClick={() => openBusinessLogin('queues')}>Acessar como barbearia</Button>}
+          </div>}
         </section>
       </div>
     }
@@ -877,12 +888,12 @@ export default function App() {
       </section>
     </div>
   } else if (page === 'profile') {
-    const menu: { icon: IconName; title: string; detail: string; badge?: number; action: () => void }[] = [
+    const menu: { icon: IconName | 'shield' | 'help'; title: string; detail: string; badge?: number; action: () => void }[] = [
       { icon: 'clock', title: 'Histórico', detail: 'Reveja e avalie seus atendimentos', action: () => go('history') },
       { icon: 'bell', title: 'Notificações', detail: 'Avisos sobre a sua vez', badge: alerts.length || undefined, action: () => go('notifications') },
       { icon: 'star', title: `Barbearias salvas (${favorites.length})`, detail: 'Veja suas favoritas', action: () => { setFilter('saved'); go('home') } },
-      { icon: 'check', title: 'Segurança', detail: 'Como seus dados são tratados', action: () => setModal('security') },
-      { icon: 'detailPhone', title: 'Ajuda', detail: 'Pode contar com a gente', action: () => setModal('help') },
+      { icon: 'shield', title: 'Segurança', detail: 'Como seus dados são tratados', action: () => setModal('security') },
+      { icon: 'help', title: 'Ajuda', detail: 'Pode contar com a gente', action: () => setModal('help') },
       { icon: 'scissors', title: 'Acessar como barbearia', detail: 'Painel de gestão da fila', action: () => openBusinessLogin('profile') },
     ]
     content = <section className={`${column} space-y-5 pb-10 pt-6`}>
@@ -895,7 +906,7 @@ export default function App() {
       </div>
       <ul className={`${card} divide-y divide-line overflow-hidden`}>
         {menu.map(item => <li key={item.title}><button type="button" onClick={item.action} className="flex min-h-[64px] w-full items-center gap-3 p-4 text-left hover:bg-canvas">
-          <Icon name={item.icon} />
+          <span className="grid size-9 shrink-0 place-items-center rounded-[10px] bg-mint">{item.icon === 'shield' || item.icon === 'help' ? <Glyph kind={item.icon} /> : <Icon name={item.icon} />}</span>
           <span className="min-w-0 flex-1"><span className="block break-words font-semibold font-semibold-weight">{item.title}</span><span className="block break-words text-[11px] text-muted">{item.detail}</span></span>
           {item.badge && <span className="grid min-w-5 place-items-center rounded-full bg-mint px-1.5 font-semibold font-semibold-weight text-[11px] text-pine">{item.badge}</span>}
           <span aria-hidden="true" className="text-lg text-muted">›</span>
