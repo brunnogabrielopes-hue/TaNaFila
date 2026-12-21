@@ -15,11 +15,11 @@ const icons = {
   coffee: '1a8f524d46d32163.svg', storyList: '0aac643de262443b.svg', ring: 'cdc6f874acedbdf4.svg',
 }
 type IconName = keyof typeof icons
-type Page = 'welcome' | 'tour' | 'login' | 'signup' | 'shop' | 'service' | 'barber' | 'confirm' | 'businessLogin' | 'business' | 'barberForm' | 'editProfile' | Tab
+type Page = 'welcome' | 'tour' | 'login' | 'signup' | 'shop' | 'service' | 'barber' | 'confirm' | 'businessLogin' | 'business' | 'barberForm' | 'editProfile' | 'history' | Tab
 type Tab = 'home' | 'queues' | 'notifications' | 'profile'
-type ModalName = 'filter' | 'location' | 'recover' | 'cancel' | 'businessCancel' | 'logout'
+type ModalName = 'filter' | 'location' | 'recover' | 'cancel' | 'businessCancel' | 'logout' | 'rate' | 'security' | 'help'
 type Status = 'waiting' | 'called' | 'serving' | 'done' | 'cancelled'
-type Ticket = { id: number; shopId: number; barber: number | null; status: Status; time: number; service: string; customer?: string }
+type Ticket = { id: number; shopId: number; barber: number | null; status: Status; time: number; service: string; customer?: string; arriving?: boolean; rating?: number }
 type Alert = { message: string; time: number }
 type BusinessTab = 'line' | 'team' | 'history' | 'settings'
 type TeamMember = { name: string; description: string; available: boolean }
@@ -207,6 +207,8 @@ export default function App() {
   const [filter, setFilter] = useState('near')
   const [modal, setModal] = useState<ModalName | null>(null)
   const [message, setMessage] = useState('')
+  const [rateId, setRateId] = useState<number | null>(null)
+  const [stars, setStars] = useState(0)
   const main = useRef<HTMLElement>(null)
   const ticketId = useRef(0)
   const nearNotice = useRef<number | null>(null)
@@ -229,7 +231,8 @@ export default function App() {
     return Math.round(shops[id].wait * count / shops[id].count) + (preference === null ? 0 : barbers[preference].extra)
   }
   const currentBarber = shopBarbers.find(member => member.index === barber) ?? shopBarbers[0]
-  const onTab = tabs.some(tab => tab.page === page)
+  const navPage = page === 'history' ? 'profile' : page
+  const onTab = tabs.some(tab => tab.page === navPage)
   const go = (next: Page) => { setMessage(''); setPage(next); if (next === 'notifications') setUnread(false) }
   const openBusinessLogin = (from: typeof businessLoginBack) => {
     setBusinessSignedIn(false)
@@ -273,6 +276,28 @@ export default function App() {
     setAlerts(previous => [{ message: `Pode ir se preparando: falta só 1 pessoa na sua frente na ${shops[active.shopId].name}.`, time: Date.now() }, ...previous])
     setUnread(page !== 'notifications')
   }, [active, counts, page, shops])
+
+  function confirmArrival(ticket: Ticket) {
+    setTickets(previous => previous.map(row => row.id === ticket.id ? { ...row, arriving: true } : row))
+    notify(`Você avisou a ${shops[ticket.shopId].name} que está a caminho.`)
+    setMessage('Aviso enviado. A equipe já sabe que você está vindo.')
+  }
+
+  async function sharePosition(ticket: Ticket) {
+    const text = `Estou na posição ${peopleAhead(ticket.shopId, ticket) + 1} da fila da ${shops[ticket.shopId].name} no TáNaFila.`
+    try {
+      if (navigator.share) await navigator.share({ title: 'TáNaFila', text })
+      else { await navigator.clipboard.writeText(text); setMessage('Posição copiada para a área de transferência.') }
+    } catch {
+      // o usuário cancelou ou o navegador bloqueou o compartilhamento
+    }
+  }
+
+  function sendRating() {
+    if (rateId === null || !stars) return
+    setTickets(previous => previous.map(row => row.id === rateId ? { ...row, rating: stars } : row))
+    setRateId(null); setStars(0); close(); setMessage('Avaliação enviada. Obrigado!')
+  }
 
   function openShop(id: number) {
     setShopId(id); setBarber(null); setChoose(false); setService(0); go('shop')
@@ -723,6 +748,162 @@ export default function App() {
         </form>
       </div>}
     </div>
+  } else if (page === 'queues') {
+    const ticket = active
+    const ticketShop = ticket ? shops[ticket.shopId] : undefined
+    const ahead = ticket ? peopleAhead(ticket.shopId, ticket) : 0
+    const minutes = ticket ? estimate(ticket.shopId, ticket.barber, ticket) : 0
+    const forecast = timeLabel(Date.now() + minutes * 60000)
+    const barberPhoto = ticket && ticketShop?.open === undefined && ticket.barber !== null ? barbers[ticket.barber]?.image ?? '' : ''
+    const banner = message && <p role="status" className="rounded-xl bg-mint p-4 text-pine">{message}</p>
+    const live = <span className="flex items-center gap-1.5 font-semibold font-semibold-weight text-xs text-pine"><Icon name="dot" />Ao vivo</span>
+    if (!ticket || !ticketShop) {
+      content = <div className="pt-3"><Header title="Minhas filas" back={() => go('home')} />
+        <section className={`${column} space-y-5 pb-10 pt-3`}>
+          {banner}
+          <div className={`${card} space-y-4 p-5`}><p className="text-muted">Você não tem atendimentos ativos. Escolha uma barbearia para entrar na fila virtual.</p><Button onClick={() => go('home')}>Encontrar barbearias</Button><Button kind="secondary" onClick={() => go('history')}>Ver histórico de atendimentos</Button></div>
+        </section>
+      </div>
+    } else if (ticket.status === 'called') {
+      content = <div className="pt-3"><Header title="Chegou sua vez" back={() => go('home')} />
+        <section className={`${column} space-y-5 pb-10 pt-3`}>
+          {banner}
+          <div className="flex flex-col items-center gap-3 rounded-[28px] bg-mint px-6 py-10 text-center">
+            <span className="grid size-[86px] place-items-center rounded-[26px] bg-green"><Icon name="bell" /></span>
+            <p className="font-semibold font-semibold-weight text-xs text-pine">A espera acabou</p>
+            <h1 className={`${heading} text-[34px]`}>É sua vez!</h1>
+            <p className="text-base text-muted">Dirija-se à barbearia.</p>
+          </div>
+          <div className={`${card} space-y-4 p-5`}>
+            <div className="flex items-center gap-3">
+              <Photo file={barberPhoto} label={barberName(ticket)} className="size-12 shrink-0 rounded-full" />
+              <div className="min-w-0 flex-1"><p className="break-words font-semibold font-semibold-weight">{barberName(ticket)}</p><p className="text-xs text-pine">Está te esperando</p></div>
+              <Icon name="scissors" />
+            </div>
+            <hr className="border-line" />
+            <div className="flex items-center gap-3">
+              <Icon name="pin" />
+              <div className="min-w-0 flex-1"><p className="break-words font-semibold font-semibold-weight">{ticketShop.name}</p><p className="break-words text-xs text-muted">{ticketShop.address}</p></div>
+            </div>
+          </div>
+          <p className="text-center text-xs text-muted">Já está por aqui? Confirme sua chegada para avisar a equipe.</p>
+          <Button icon="check" onClick={() => { updateTicket(ticket, 'serving'); notify('Seu atendimento simulado começou.') }}>Confirmar chegada</Button>
+        </section>
+      </div>
+    } else if (ticket.status === 'serving') {
+      content = <div className="pt-3"><Header title="Seu atendimento" back={() => go('home')} />
+        <section className={`${column} space-y-5 pb-10 pt-3`}>
+          {banner}
+          <div className="space-y-3 rounded-[28px] bg-mint px-6 py-8 text-center">
+            <p className="mx-auto w-fit rounded-full bg-white px-3 py-1.5 font-semibold font-semibold-weight text-xs text-pine">{statusLabels[ticket.status]}</p>
+            <h1 className={heading}>{ticketShop.name}</h1>
+            <p className="text-muted">{ticket.service} • {barberName(ticket)}</p>
+          </div>
+          <p className="text-center text-xs text-muted">Finalize para registrar o atendimento no histórico.</p>
+          <Button icon="check" onClick={() => { updateTicket(ticket, 'done'); notify('Seu atendimento foi concluído.'); setMessage('Atendimento concluído com sucesso.') }}>Concluir atendimento</Button>
+        </section>
+      </div>
+    } else if (ahead <= 2 && !ticket.arriving) {
+      content = <div className="pt-3"><Header title="A fila andou" back={() => go('home')} action={live} />
+        <section className={`${column} space-y-5 pb-10 pt-3 text-center`}>
+          {banner}
+          <span className="mx-auto grid size-[104px] place-items-center rounded-full bg-[#fff6d6]"><Icon name="bell" /></span>
+          <p className="mx-auto w-fit rounded-full bg-[#fff6d6] px-3 py-1.5 font-semibold font-semibold-weight text-xs text-[#7a5a00]">Pode ir se preparando</p>
+          <h1 className={`${heading} text-[32px]`}>Você está a caminho?</h1>
+          <p className="text-muted">{ahead === 0 ? 'Você é o próximo a ser atendido.' : `Falta${ahead === 1 ? '' : 'm'} apenas ${ahead} ${ahead === 1 ? 'cliente' : 'clientes'} para seu atendimento.`}</p>
+          <div className={`${card} space-y-4 p-5 text-left`}>
+            <div className="flex items-end justify-between gap-3">
+              <div><p className="text-xs text-muted">Agora você é o</p><p className="font-bold font-bold-weight text-[40px] leading-tight tracking-[-1px]">#{ahead + 1} da fila</p></div>
+              <div className="text-right"><p className="font-bold font-bold-weight text-xl">{minutes} min</p><p className="text-[11px] text-muted">previsão às {forecast}</p></div>
+            </div>
+            <hr className="border-line" />
+            <div className="flex items-center gap-2 text-xs text-muted"><Icon name="pin" /><span>Barbearia</span><span className="font-semibold font-semibold-weight text-ink">{ticketShop.name.replace('Barbearia ', '')} • {ticketShop.distance}</span></div>
+          </div>
+          <Note icon="check" title="Seu lugar continua guardado.">Avise se está vindo para a equipe se preparar.</Note>
+          <Button icon="arrow" onClick={() => confirmArrival(ticket)}>Estou a caminho</Button>
+          <button type="button" onClick={() => setModal('cancel')} className="min-h-11 w-full font-semibold font-semibold-weight">Não poderei comparecer</button>
+        </section>
+      </div>
+    } else {
+      const visible = Math.min(ahead, 5)
+      content = <div className="pt-3"><Header title={ticketShop.name} back={() => go('home')} action={live} />
+        <section className={`${column} space-y-5 pb-10 pt-3`}>
+          {banner}
+          <div className="space-y-3 rounded-[28px] bg-mint px-6 py-7 text-center">
+            <p className="text-xs text-muted">Sua posição</p>
+            <p className="font-bold font-bold-weight text-[72px] leading-none tracking-[-2px]" aria-live="polite">#{ahead + 1}</p>
+            <div className="flex items-center justify-center gap-6">
+              <div><p className="font-bold font-bold-weight text-lg">{minutes} minutos</p><p className="text-[11px] text-muted">Tempo estimado</p></div>
+              <span className="h-9 w-px bg-line" />
+              <div><p className="font-bold font-bold-weight text-lg">{forecast}</p><p className="text-[11px] text-muted">Previsão</p></div>
+            </div>
+            <div className="h-1.5 overflow-hidden rounded-full bg-white"><div className="h-full rounded-full bg-green" style={{ width: `${Math.max(10, 100 - ahead * 20)}%` }} /></div>
+            <p className="text-xs text-pine">{ahead === 0 ? 'Você é o próximo' : `${peopleLabel(ahead)} na sua frente`} • seu lugar está guardado</p>
+          </div>
+          <section className="space-y-2">
+            <div className="flex items-center justify-between"><h2 className="font-semibold font-semibold-weight">Quem está na fila</h2><span className="text-[11px] text-pine">Atualizado às {timeLabel(Date.now())}</span></div>
+            <ul className={`${card} divide-y divide-line overflow-hidden`}>
+              {Array.from({ length: visible }, (_, index) => <li key={index} className="flex items-center gap-3 p-3.5"><span className="grid size-7 place-items-center rounded-lg bg-canvas font-semibold font-semibold-weight text-xs">{index + 1}</span><span className="flex-1">Cliente {index + 1}</span><span className="text-xs text-muted">{index === 0 ? 'Próximo' : 'Aguardando'}</span></li>)}
+              {ahead > visible && <li className="p-3.5 text-center text-xs text-muted">e mais {peopleLabel(ahead - visible)}</li>}
+              <li className="flex items-center gap-3 bg-mint p-3.5"><span className="grid size-7 place-items-center rounded-lg bg-green font-semibold font-semibold-weight text-xs">{ahead + 1}</span><span className="flex-1 font-semibold font-semibold-weight">Você</span><span className="text-xs text-pine">Seu lugar</span></li>
+            </ul>
+          </section>
+          <Note icon="bell" title={ticket.arriving ? 'Você avisou que está a caminho.' : ahead <= 2 ? 'Sua vez está chegando.' : 'Seu lugar está guardado.'}>{ticket.arriving ? 'A equipe já sabe que você está vindo.' : 'Avisamos você quando estiver chegando a sua vez.'}</Note>
+          {ticketShop.open === undefined && <Button kind="secondary" icon="arrow" onClick={() => {
+            const remaining = Math.max(0, counts[ticket.shopId] - 1)
+            setCounts(previous => previous.map((count, index) => index === ticket.shopId ? Math.max(0, count - 1) : count))
+            if (remaining > 1) notify(`A fila andou! ${peopleLabel(remaining)} na sua frente.`)
+          }}>Simular avanço da fila</Button>}
+          {ticket.shopId === businessId && <Button kind="secondary" onClick={() => openBusinessLogin('queues')}>Acessar como barbearia</Button>}
+          <Button kind="secondary" onClick={() => sharePosition(ticket)}>Compartilhar posição</Button>
+          <button type="button" onClick={() => setModal('cancel')} className="min-h-11 w-full font-semibold font-semibold-weight text-[#982a32]">Sair da fila</button>
+        </section>
+      </div>
+    }
+  } else if (page === 'history') {
+    const past = tickets.filter(row => !row.customer && !openTicket(row))
+    const dateLabel = (time: number) => `${new Intl.DateTimeFormat('pt-BR', { day: '2-digit', month: 'short', year: 'numeric' }).format(time).replace(/\./g, '').replace(/ de /g, ' ')} • ${timeLabel(time)}`
+    content = <div className="pt-3"><Header title="Histórico" back={() => go('profile')} />
+      <section className={`${column} space-y-5 pb-10 pt-3`}>
+        <div className="space-y-2"><h1 className={heading}>Cuidado que fica na memória.</h1><p className="text-muted">Seus últimos atendimentos, todos por aqui.</p></div>
+        {message && <p role="status" className="rounded-xl bg-mint p-4 text-pine">{message}</p>}
+        {past.length ? past.map(row => <article key={row.id} className={`${card} space-y-3 p-4`}>
+          <div className="flex items-center justify-between gap-2"><p className="text-xs text-muted">{dateLabel(row.time)}</p><span className={`rounded-full px-2.5 py-1 font-semibold font-semibold-weight text-[11px] ${row.status === 'done' ? 'bg-mint text-pine' : 'bg-canvas text-muted'}`}>{statusLabels[row.status]}</span></div>
+          <div className="flex items-center gap-3"><Photo file={shops[row.shopId].image} label={shops[row.shopId].name} className="size-10 shrink-0 rounded-full" /><div className="min-w-0"><p className="break-words font-semibold font-semibold-weight">{shops[row.shopId].name}</p><p className="break-words text-xs text-muted">{barberName(row)} • {row.service}</p></div></div>
+          {row.status === 'done' && (row.rating
+            ? <p className="rounded-[14px] bg-canvas p-3 text-center text-xs text-muted" aria-label={`Sua avaliação: ${row.rating} de 5`}>Sua avaliação: <span className="text-[#f5b301]">{'★'.repeat(row.rating)}</span><span className="text-line">{'★'.repeat(5 - row.rating)}</span></p>
+            : <button type="button" onClick={() => { setRateId(row.id); setStars(0); setModal('rate') }} className="flex min-h-11 w-full items-center justify-center gap-2 rounded-[14px] border border-line font-semibold font-semibold-weight hover:bg-mint"><Icon name="star" />Avaliar experiência</button>)}
+        </article>) : <p className={`${card} p-5 text-muted`}>Seus atendimentos concluídos aparecem aqui.</p>}
+      </section>
+    </div>
+  } else if (page === 'profile') {
+    const menu: { icon: IconName; title: string; detail: string; badge?: number; action: () => void }[] = [
+      { icon: 'clock', title: 'Histórico', detail: 'Reveja e avalie seus atendimentos', action: () => go('history') },
+      { icon: 'bell', title: 'Notificações', detail: 'Avisos sobre a sua vez', badge: alerts.length || undefined, action: () => go('notifications') },
+      { icon: 'star', title: `Barbearias salvas (${favorites.length})`, detail: 'Veja suas favoritas', action: () => { setFilter('saved'); go('home') } },
+      { icon: 'check', title: 'Segurança', detail: 'Como seus dados são tratados', action: () => setModal('security') },
+      { icon: 'detailPhone', title: 'Ajuda', detail: 'Pode contar com a gente', action: () => setModal('help') },
+      { icon: 'scissors', title: 'Acessar como barbearia', detail: 'Painel de gestão da fila', action: () => openBusinessLogin('profile') },
+    ]
+    content = <section className={`${column} space-y-5 pb-10 pt-6`}>
+      <div className="flex items-center justify-between"><h1 className="font-semibold font-semibold-weight text-lg">Seu perfil</h1><button type="button" onClick={() => go('editProfile')} className="min-h-11 px-1 font-semibold font-semibold-weight text-pine">Editar</button></div>
+      {message && <p role="status" className="rounded-xl bg-mint p-4 text-pine">{message}</p>}
+      <div className="flex flex-col items-center gap-2 text-center">
+        <span className="grid size-[88px] place-items-center rounded-full bg-mint"><Icon name="profile" /></span>
+        <p className="break-words font-bold font-bold-weight text-2xl">{name}</p>
+        <p className="rounded-full bg-mint px-3 py-1 font-semibold font-semibold-weight text-[11px] text-pine">Seu tempo, do seu jeito</p>
+      </div>
+      <ul className={`${card} divide-y divide-line overflow-hidden`}>
+        {menu.map(item => <li key={item.title}><button type="button" onClick={item.action} className="flex min-h-[64px] w-full items-center gap-3 p-4 text-left hover:bg-canvas">
+          <Icon name={item.icon} />
+          <span className="min-w-0 flex-1"><span className="block break-words font-semibold font-semibold-weight">{item.title}</span><span className="block break-words text-[11px] text-muted">{item.detail}</span></span>
+          {item.badge && <span className="grid min-w-5 place-items-center rounded-full bg-mint px-1.5 font-semibold font-semibold-weight text-[11px] text-pine">{item.badge}</span>}
+          <span aria-hidden="true" className="text-lg text-muted">›</span>
+        </button></li>)}
+      </ul>
+      <button type="button" onClick={() => setModal('logout')} className="min-h-11 w-full font-semibold font-semibold-weight">Sair</button>
+      <p className="text-center text-[11px] text-muted">TáNaFila • versão 1.0</p>
+    </section>
   } else if (page === 'editProfile') {
     content = <div className="pt-3"><Header title="Meu perfil" back={() => go('profile')} />
       <form className={`${column} space-y-5 pb-8 pt-3`} onSubmit={event => {
@@ -740,42 +921,19 @@ export default function App() {
   } else {
     content = <section className={`${column} space-y-5 pb-10 pt-6`}>
       <Brand />
-      <h1 className={heading}>{page === 'queues' ? 'Minhas filas' : page === 'notifications' ? 'Notificações' : 'Meu perfil'}</h1>
+      <h1 className={heading}>Notificações</h1>
       {message && <p role="status" className="rounded-xl bg-mint p-4 text-pine">{message}</p>}
-      {page === 'queues' && <>
-        {active ? <article className={`${card} space-y-4 p-5`}>
-          <p aria-live="polite" className="w-fit rounded-full bg-mint px-3 py-1.5 font-semibold font-semibold-weight text-pine">{statusLabels[active.status]}</p>
-          <h2 className="break-words font-semibold font-semibold-weight text-lg">{shops[active.shopId].name}</h2>
-          <p className="text-muted">Serviço: {active.service}</p>
-          <p className="break-words text-muted">Barbeiro: {barberName(active)}</p>
-          {active.status === 'waiting' && <div className="grid grid-cols-2 gap-3 rounded-[14px] bg-canvas p-4" aria-live="polite"><div><p className="text-muted">Posição na fila</p><p className="font-bold font-bold-weight text-2xl">{peopleAhead(active.shopId, active) + 1}º lugar</p></div><div><p className="text-muted">Tempo estimado</p><p className="font-bold font-bold-weight text-2xl">{estimate(active.shopId, active.barber, active)} min</p></div></div>}
-          <p className="text-muted">{active.status === 'waiting' ? shops[active.shopId].open === undefined ? 'Na simulação, uma pessoa é atendida a cada 20 segundos. Você também pode avançar a fila manualmente.' : 'Aguarde a chamada da barbearia. Nesta demonstração, você pode testar a chamada no painel.' : active.status === 'called' ? 'Confirme sua chegada para iniciar o atendimento simulado.' : 'Finalize para registrar o atendimento no histórico.'}</p>
-          {active.status === 'waiting' && shops[active.shopId].open === undefined && <Button icon="arrow" onClick={() => {
-            const remaining = Math.max(0, counts[active.shopId] - 1)
-            setCounts(previous => previous.map((count, index) => index === active.shopId ? Math.max(0, count - 1) : count))
-            if (remaining > 1) notify(`A fila andou! ${peopleLabel(remaining)} na sua frente.`)
-          }}>Simular avanço da fila</Button>}
-          {active.status === 'waiting' && active.shopId === businessId && <Button kind="secondary" onClick={() => openBusinessLogin('queues')}>Acessar como barbearia</Button>}
-          {active.status === 'called' && <Button icon="check" onClick={() => { updateTicket(active, 'serving'); notify('Seu atendimento simulado começou.') }}>Confirmar chegada</Button>}
-          {active.status === 'serving' ? <Button icon="check" onClick={() => { updateTicket(active, 'done'); notify('Seu atendimento foi concluído.'); setMessage('Atendimento concluído com sucesso.') }}>Concluir atendimento</Button> : <Button kind="danger" onClick={() => setModal('cancel')}>Sair da fila</Button>}
-        </article> : <div className={`${card} space-y-4 p-5`}><p className="text-muted">Você não tem atendimentos ativos. Escolha uma barbearia para entrar na fila virtual.</p><Button onClick={() => go('home')}>Encontrar barbearias</Button></div>}
-        {tickets.some(ticket => !ticket.customer && !openTicket(ticket)) && <section className="space-y-3">
-          <h2 className="font-semibold font-semibold-weight text-base">Histórico de atendimentos</h2>
-          {tickets.filter(ticket => !ticket.customer && !openTicket(ticket)).map(ticket => <div key={ticket.id} className={`${card} flex flex-wrap justify-between gap-2 p-4`}><div className="min-w-0 break-words"><p className="font-semibold font-semibold-weight">{shops[ticket.shopId].name}</p><p className="text-muted">{ticket.service}</p><p className="text-muted">{new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'short' }).format(ticket.time)}</p></div><span className="text-pine">{statusLabels[ticket.status]}</span></div>)}
-        </section>}
-      </>}
       {page === 'notifications' && <div className="space-y-3">{alerts.length ? alerts.map((alert, index) => <div key={`${alert.time}-${index}`} className={`${card} flex items-start gap-3 p-4`}><Icon name="bell" /><p className="min-w-0 flex-1 break-words">{alert.message}</p><time className="text-muted" dateTime={new Date(alert.time).toISOString()}>{timeLabel(alert.time)}</time></div>) : <p className={`${card} p-5 text-muted`}>As atualizações da sua fila aparecem aqui. Nenhuma notificação por enquanto.</p>}</div>}
-      {page === 'profile' && <div className={`${card} space-y-4 p-5`}><div className="flex items-center gap-3"><span className="grid size-11 shrink-0 place-items-center rounded-full bg-mint"><Icon name="profile" /></span><div className="min-w-0 break-words"><p className="font-semibold font-semibold-weight">{name}</p><p className="text-muted">Perfil de demonstração</p></div></div><p className="text-muted">Os dados são simulados e ficam disponíveis apenas enquanto esta página estiver aberta.</p><Button kind="secondary" onClick={() => go('editProfile')}>Editar perfil</Button><Button kind="secondary" onClick={() => { setFilter('saved'); go('home') }}>Ver barbearias salvas ({favorites.length})</Button><Button kind="secondary" icon="scissors" onClick={() => openBusinessLogin('profile')}>Acessar como barbearia</Button><Button kind="danger" onClick={() => setModal('logout')}>Sair</Button></div>}
     </section>
   }
 
-  const modalTitles = { filter: 'Filtrar barbearias', location: 'Sua região', recover: 'Recuperar senha', cancel: 'Sair da fila?', businessCancel: 'Cancelar atendimento?', logout: 'Sair da demonstração?' }
+  const modalTitles = { filter: 'Filtrar barbearias', location: 'Sua região', recover: 'Recuperar senha', cancel: 'Sair da fila?', businessCancel: 'Cancelar atendimento?', logout: 'Sair da demonstração?', rate: 'Avaliar experiência', security: 'Segurança', help: 'Ajuda' }
   return <div className={`flex min-h-dvh w-full flex-col ${page === 'welcome' || page === 'tour' ? 'bg-white' : 'bg-canvas'}`}>
     <main ref={main} tabIndex={-1} className="flex-1 outline-none">{content}</main>
     {onTab && <nav aria-label="Navegação principal" className="sticky bottom-0 border-t border-line bg-white pb-[env(safe-area-inset-bottom)]">
       <div className="mx-auto grid w-full max-w-[550px] grid-cols-4">
-        {tabs.map(tab => <button key={tab.page} onClick={() => go(tab.page)} aria-current={page === tab.page ? 'page' : undefined} className={`flex min-h-[72px] flex-col items-center justify-center gap-1 rounded-xl px-0.5 py-2 text-[10px] ${page === tab.page ? 'font-semibold font-semibold-weight text-pine' : 'text-muted hover:bg-canvas'}`}>
-          <span className={`relative grid h-[30px] w-12 place-items-center rounded-full ${page === tab.page ? 'bg-mint' : ''}`}><Icon name={tab.icon} />{tab.page === 'notifications' && unread && <span aria-label="Há notificações não lidas" className="absolute right-2 top-1 size-2 rounded-full bg-pine" />}</span>{tab.label}
+        {tabs.map(tab => <button key={tab.page} onClick={() => go(tab.page)} aria-current={navPage === tab.page ? 'page' : undefined} className={`flex min-h-[72px] flex-col items-center justify-center gap-1 rounded-xl px-0.5 py-2 text-[10px] ${navPage === tab.page ? 'font-semibold font-semibold-weight text-pine' : 'text-muted hover:bg-canvas'}`}>
+          <span className={`relative grid h-[30px] w-12 place-items-center rounded-full ${navPage === tab.page ? 'bg-mint' : ''}`}><Icon name={tab.icon} />{tab.page === 'notifications' && unread && <span aria-label="Há notificações não lidas" className="absolute right-2 top-1 size-2 rounded-full bg-pine" />}</span>{tab.label}
         </button>)}
       </div>
     </nav>}
@@ -786,6 +944,9 @@ export default function App() {
       {modal === 'cancel' && <div className="space-y-3"><p className="text-muted">Você perderá sua posição. Se entrar novamente, irá para o fim da fila.</p><Button kind="secondary" onClick={close}>Continuar na fila</Button><Button kind="danger" onClick={() => { if (active) { updateTicket(active, 'cancelled'); notify('Você saiu da fila.'); setMessage('Você saiu da fila.') } close() }}>Confirmar saída</Button></div>}
       {modal === 'businessCancel' && <div className="space-y-3"><p className="text-muted">O atendimento será removido da fila e registrado no histórico como cancelado.</p><Button kind="secondary" onClick={close}>Manter atendimento</Button><Button kind="danger" onClick={() => { if (serving) changeBusinessTicket(serving, 'cancelled'); close() }}>Confirmar cancelamento</Button></div>}
       {modal === 'logout' && <div className="space-y-3"><p className="text-muted">O histórico, os favoritos, a fila ativa e a barbearia cadastrada nesta sessão serão apagados.</p><Button kind="secondary" onClick={close}>Continuar na demonstração</Button><Button kind="danger" onClick={() => { setTickets([]); setShops(initialShops); setShopId(0); setBusinessId(null); setBusinessCredentials(null); setBusinessSignedIn(false); setTeam([]); setEditingBarber(null); setBusinessTab('line'); setCounts(initialShops.map(item => item.count)); setAlerts([]); setUnread(false); setFavorites([]); setFilter('near'); setName('João'); close(); go('login') }}>Confirmar saída</Button></div>}
+      {modal === 'rate' && <div className="space-y-4"><p className="text-muted">Como foi seu atendimento?</p><div className="flex justify-center gap-1" role="radiogroup" aria-label="Nota">{[1, 2, 3, 4, 5].map(n => <button key={n} type="button" role="radio" aria-checked={stars === n} aria-label={`${n} de 5`} onClick={() => setStars(n)} className={`grid size-12 place-items-center rounded-xl text-3xl ${n <= stars ? 'text-[#f5b301]' : 'text-line'}`}>★</button>)}</div><Button disabled={!stars} onClick={sendRating}>Enviar avaliação</Button></div>}
+      {modal === 'security' && <div className="space-y-4"><p className="text-muted">Esta é uma demonstração: os dados ficam apenas na memória do navegador e somem ao recarregar a página. Nada é enviado para um servidor.</p><Button onClick={close}>Entendi</Button></div>}
+      {modal === 'help' && <div className="space-y-4"><ol className="list-decimal space-y-1 pl-5 text-muted"><li>Escolha uma barbearia e o serviço.</li><li>Entre na fila e acompanhe sua posição.</li><li>Avise quando estiver a caminho e confirme sua chegada.</li></ol><p className="text-muted">Dúvidas sobre um atendimento? Ligue para a barbearia pelo telefone da tela de detalhes.</p><Button onClick={close}>Fechar</Button></div>}
     </Dialog>}
   </div>
 }
