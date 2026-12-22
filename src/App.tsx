@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import type { FormEvent, ReactNode } from 'react'
+import type { ChangeEvent, FormEvent, ReactNode } from 'react'
 
 const assetPathPrefix = '/assets'
 const icons = {
@@ -21,8 +21,15 @@ type ModalName = 'filter' | 'location' | 'recover' | 'cancel' | 'businessCancel'
 type Status = 'waiting' | 'called' | 'serving' | 'done' | 'cancelled'
 type Ticket = { id: number; shopId: number; barber: number | null; status: Status; time: number; service: string; customer?: string; arriving?: boolean; rating?: number }
 type Alert = { message: string; time: number }
-type BusinessTab = 'line' | 'team' | 'history' | 'settings'
-type TeamMember = { name: string; description: string; available: boolean }
+type BusinessTab = 'dashboard' | 'line' | 'team' | 'history' | 'settings'
+type TeamMember = { name: string; description: string; available: boolean; image?: string }
+type Hours = { label: string; open: string; close: string; closed: boolean }
+type BusinessSettings = { avgMinutes: number; maxQueue: number; autoNotify: boolean; hours: Hours[] }
+const defaultSettings: BusinessSettings = { avgMinutes: 25, maxQueue: 20, autoNotify: true, hours: [
+  { label: 'Segunda a sexta', open: '09:00', close: '19:00', closed: false },
+  { label: 'Sábado', open: '09:00', close: '19:00', closed: false },
+  { label: 'Domingo', open: '09:00', close: '19:00', closed: true },
+] }
 type BusinessCredentials = { email: string; salt: string; digest: string }
 type Shop = { id: number; name: string; image: string; distance: string; score: string; reviews: number; wait: number; count: number; address: string; phone: string; area: string; open?: boolean }
 
@@ -35,7 +42,6 @@ const services = [
   { name: 'Barba', detail: 'Aparar e desenhar a barba', duration: 20 },
   { name: 'Corte + barba', detail: 'Atendimento completo', duration: 45 },
 ]
-const businessTabs: { id: BusinessTab; name: string }[] = [{ id: 'line', name: 'Fila' }, { id: 'team', name: 'Barbeiros' }, { id: 'history', name: 'Histórico' }, { id: 'settings', name: 'Configurações' }]
 const demoCustomers = ['Mariana Lima', 'Pedro Alves', 'Camila Rocha', 'Bruno Ribeiro']
 const barbers = [
   { name: 'Rafael Costa', description: 'Degradê e corte clássico', image: '489732964c491c16.png', extra: 0 },
@@ -75,20 +81,76 @@ function Icon({ name }: { name: IconName }) {
 }
 
 function Photo({ file, label, className }: { file: string; label: string; className: string }) {
-  const [failed, setFailed] = useState(false)
+  const [failedFile, setFailedFile] = useState('')
   if (!file) return <span aria-hidden="true" className={`grid place-items-center bg-mint ${className}`}><span className="grid size-11 place-items-center rounded-xl bg-white"><Icon name="scissors" /></span></span>
-  return failed
+  return failedFile === file
     ? <span role="img" aria-label={label} className={`grid place-items-center bg-mint text-center text-xs text-pine ${className}`}>Foto indisponível</span>
-    : <img src={`${assetPathPrefix}/${file}`} alt={label} className={`block object-cover ${className}`} onError={() => setFailed(true)} />
+    : <img src={file.startsWith('data:') ? file : `${assetPathPrefix}/${file}`} alt={label} className={`block object-cover ${className}`} onError={() => setFailedFile(file)} />
+}
+
+async function readImage(file: File): Promise<string> {
+  if (!file.type.startsWith('image/')) throw new Error('Escolha um arquivo de imagem (JPG, PNG ou WebP).')
+  if (file.size > 10 * 1024 * 1024) throw new Error('A imagem é grande demais. Use uma foto de até 10 MB.')
+  const url = URL.createObjectURL(file)
+  try {
+    const image = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const element = new Image()
+      element.onload = () => resolve(element)
+      element.onerror = () => reject(new Error('Não foi possível abrir essa imagem.'))
+      element.src = url
+    })
+    const scale = Math.min(1, 900 / Math.max(image.width, image.height))
+    const canvas = document.createElement('canvas')
+    canvas.width = Math.max(1, Math.round(image.width * scale))
+    canvas.height = Math.max(1, Math.round(image.height * scale))
+    const context = canvas.getContext('2d')
+    if (!context) throw new Error('Não foi possível processar essa imagem.')
+    context.fillStyle = '#fff'
+    context.fillRect(0, 0, canvas.width, canvas.height)
+    context.drawImage(image, 0, 0, canvas.width, canvas.height)
+    return canvas.toDataURL('image/jpeg', 0.85)
+  } finally {
+    URL.revokeObjectURL(url)
+  }
+}
+
+function PhotoPicker({ label, value, onChange, shape = 'round', empty = 'person' }: { label: string; value: string; onChange: (value: string) => void; shape?: 'round' | 'wide'; empty?: IconName }) {
+  const input = useRef<HTMLInputElement>(null)
+  const [error, setError] = useState('')
+  async function pick(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0]
+    event.target.value = ''
+    if (!file) return
+    try { onChange(await readImage(file)); setError('') } catch (problem) { setError(problem instanceof Error ? problem.message : 'Não foi possível usar essa foto.') }
+  }
+  const preview = shape === 'round' ? 'size-24 rounded-full' : 'h-40 w-full rounded-[20px]'
+  return <div className={`flex gap-3 ${shape === 'round' ? 'items-center' : 'flex-col'}`}>
+    {shape === 'wide' && <p className="font-semibold font-semibold-weight">{label}</p>}
+    {value
+      ? <Photo file={value} label={label} className={`${preview} shrink-0`} />
+      : <span aria-hidden="true" className={`grid shrink-0 place-items-center bg-mint ${preview}`}><span className="grid size-11 place-items-center rounded-xl bg-white"><Icon name={empty} /></span></span>}
+    <div className="min-w-0 space-y-2">
+      {shape === 'round' && <p className="font-semibold font-semibold-weight">{label}</p>}
+      <div className="flex flex-wrap gap-2">
+        <button type="button" onClick={() => input.current?.click()} className="min-h-11 rounded-xl border border-line bg-white px-4 font-semibold font-semibold-weight text-pine hover:bg-mint">{value ? 'Trocar foto' : 'Adicionar foto'}</button>
+        {value && <button type="button" onClick={() => { onChange(''); setError('') }} className="min-h-11 px-3 font-semibold font-semibold-weight text-[#982a32]">Remover</button>}
+      </div>
+      {error && <p role="alert" className="text-xs text-[#982a32]">{error}</p>}
+    </div>
+    <input ref={input} type="file" accept="image/*" onChange={pick} className="hidden" aria-hidden="true" tabIndex={-1} />
+  </div>
 }
 
 function BellArt({ size = 44 }: { size?: number }) {
   return <svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="#16324f" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" /><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" /><path d="M12 2v1" /></svg>
 }
 
-function Glyph({ kind }: { kind: 'shield' | 'help' }) {
-  return <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#006d40" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-    {kind === 'shield' ? <><path d="M12 3l7 3v5c0 5-3.5 8-7 10-3.5-2-7-5-7-10V6l7-3z" /><path d="M9 12l2 2 4-4" /></> : <><circle cx="12" cy="12" r="9" /><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.4-1 1-1 1.7" /><path d="M12 17h.01" /></>}
+function Glyph({ kind, className = 'text-pine' }: { kind: 'shield' | 'help' | 'grid' | 'sliders'; className?: string }) {
+  return <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className={className}>
+    {kind === 'shield' ? <><path d="M12 3l7 3v5c0 5-3.5 8-7 10-3.5-2-7-5-7-10V6l7-3z" /><path d="M9 12l2 2 4-4" /></>
+      : kind === 'help' ? <><circle cx="12" cy="12" r="9" /><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.4-1 1-1 1.7" /><path d="M12 17h.01" /></>
+      : kind === 'grid' ? <><rect x="4" y="4" width="6.5" height="6.5" rx="1.5" /><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5" /><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5" /><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5" /></>
+      : <><path d="M4 7h9" /><path d="M17 7h3" /><circle cx="15" cy="7" r="2" /><path d="M4 17h3" /><path d="M11 17h9" /><circle cx="9" cy="17" r="2" /></>}
   </svg>
 }
 
@@ -198,7 +260,7 @@ export default function App() {
   const [signupRole, setSignupRole] = useState<'client' | 'business'>('client')
   const [shops, setShops] = useState(initialShops)
   const [businessId, setBusinessId] = useState<number | null>(null)
-  const [businessTab, setBusinessTab] = useState<BusinessTab>('line')
+  const [businessTab, setBusinessTab] = useState<BusinessTab>('dashboard')
   const [businessCredentials, setBusinessCredentials] = useState<BusinessCredentials | null>(null)
   const [businessSignedIn, setBusinessSignedIn] = useState(false)
   const [businessLoginBack, setBusinessLoginBack] = useState<'home' | 'profile' | 'login' | 'queues'>('login')
@@ -218,6 +280,12 @@ export default function App() {
   const [modal, setModal] = useState<ModalName | null>(null)
   const [message, setMessage] = useState('')
   const [rateId, setRateId] = useState<number | null>(null)
+  const [avatar, setAvatar] = useState('')
+  const [businessPhoto, setBusinessPhoto] = useState('')
+  const [barberImage, setBarberImage] = useState('')
+  const [lineFilter, setLineFilter] = useState<'all' | 'confirmed'>('all')
+  const [settings, setSettings] = useState(defaultSettings)
+  const [editingHours, setEditingHours] = useState(false)
   const [stars, setStars] = useState(0)
   const main = useRef<HTMLElement>(null)
   const ticketId = useRef(0)
@@ -226,7 +294,7 @@ export default function App() {
   const business = businessId === null ? undefined : shops[businessId]
   const shopBarbers = shop.open === undefined
     ? barbers.map((member, index) => ({ ...member, index, available: true }))
-    : team.map((member, index) => ({ ...member, index, image: '' })).filter(member => member.available && shop.open)
+    : team.map((member, index) => ({ ...member, index, image: member.image ?? '' })).filter(member => member.available && shop.open)
   const barberName = (ticket: Ticket) => ticket.barber === null ? 'Primeiro disponível' : (shops[ticket.shopId].open === undefined ? barbers[ticket.barber]?.name : team[ticket.barber]?.name) ?? 'Primeiro disponível'
   const active = tickets.find(ticket => !ticket.customer && openTicket(ticket))
   const businessTickets = tickets.filter(ticket => ticket.shopId === businessId)
@@ -313,7 +381,7 @@ export default function App() {
   }
 
   function joinQueue() {
-    if (shop.open === false) { go('shop'); return }
+    if (shop.open === false || (shop.open !== undefined && tickets.filter(row => row.shopId === shopId && openTicket(row)).length >= settings.maxQueue)) { go('shop'); return }
     if (barber !== null && !shopBarbers.some(member => member.index === barber)) { go('barber'); setBarber(null); setChoose(false); setMessage('O barbeiro selecionado não está disponível. Escolha outra opção.'); return }
     if (active) { go('queues'); setMessage('Você já tem um atendimento ativo. Conclua-o ou saia da fila para entrar em outra.'); return }
     const now = Date.now()
@@ -324,6 +392,13 @@ export default function App() {
     go('queues')
   }
 
+  function skipBusinessTicket(ticket: Ticket) {
+    const newId = ++ticketId.current
+    setTickets(previous => [{ ...ticket, id: newId }, ...previous.filter(row => row.id !== ticket.id)])
+    setMessage(`${ticket.customer ?? name} foi para o fim da fila.`)
+    if (!ticket.customer && settings.autoNotify) notify(`A ${shops[ticket.shopId].name} moveu você para o fim da fila.`)
+  }
+
   function changeBusinessTicket(ticket: Ticket, status: Status) {
     if (status === 'called' && ticket.barber === null) {
       const assignedBarber = team.findIndex(member => member.available)
@@ -332,7 +407,7 @@ export default function App() {
       updateTicket(ticket, status)
     }
     setMessage(status === 'called' ? 'Próximo cliente chamado.' : status === 'serving' ? 'Atendimento iniciado.' : status === 'done' ? 'Atendimento concluído.' : 'Atendimento removido da fila.')
-    if (ticket.customer) return
+    if (ticket.customer || !settings.autoNotify) return
     if (status === 'called') notify(`É sua vez na ${shops[ticket.shopId].name}! Confirme sua chegada.`)
     if (status === 'serving') notify('Seu atendimento começou.')
     if (status === 'done') notify('Seu atendimento foi concluído.')
@@ -357,7 +432,7 @@ export default function App() {
           return
         }
         setBusinessSignedIn(true)
-        setBusinessTab('line')
+        setBusinessTab('dashboard')
         go('business')
       } catch {
         if (form.isConnected) setMessage('Não foi possível validar o acesso nesta prévia. Tente novamente.')
@@ -379,7 +454,7 @@ export default function App() {
         const digest = await demoPasswordDigest(password, salt)
         if (!form.isConnected) return
         const id = shops.length
-        setShops(previous => [...previous, { id, ...details, image: '', distance: '', score: '', reviews: 0, wait: 0, count: 0, open: true }])
+        setShops(previous => [...previous, { id, ...details, image: businessPhoto, distance: '', score: '', reviews: 0, wait: 0, count: 0, open: true }])
         setBusinessId(id)
         setBusinessCredentials({ email, salt, digest })
         setBusinessSignedIn(true)
@@ -471,6 +546,7 @@ export default function App() {
           </div>
         </fieldset>}
         {registeringBusiness ? businessCredentials ? <div className="space-y-3"><p className="text-muted">Já existe uma barbearia cadastrada nesta sessão.</p><Button kind="secondary" onClick={() => openBusinessLogin('login')}>Acessar como barbearia</Button></div> : <div className="space-y-4">
+          <PhotoPicker label="Foto da barbearia (opcional)" shape="wide" empty="scissors" value={businessPhoto} onChange={setBusinessPhoto} />
           <BusinessFields />
           <div className="space-y-4 rounded-[20px] border border-line p-4">
             <p className="font-semibold-weight">Dados de acesso ao painel</p>
@@ -479,6 +555,7 @@ export default function App() {
             <p className="text-muted">Use pelo menos 8 caracteres.</p>
           </div>
         </div> : <div className="space-y-[15px]">
+          {signup && <PhotoPicker label="Foto de perfil (opcional)" value={avatar} onChange={setAvatar} />}
           {signup && <Field name="name" label="Nome" placeholder="João Silva" icon="person" autoComplete="name" />}
           <Field name="phone" label="Telefone" placeholder={signup ? '(11) 99999-4321' : '(11) 99999-9999'} icon="phone" type="tel" autoComplete="tel" />
           {signup && <Field name="email" label="Email" placeholder="joao.silva@email.com" icon="mail" type="email" autoComplete="email" />}
@@ -558,7 +635,7 @@ export default function App() {
           </div>)}</div> : <p className="rounded-[14px] bg-white p-4 text-muted">Nenhum profissional está listado como disponível.</p>}
         </div>
         <div className="flex items-center justify-between gap-3 rounded-[20px] bg-mint p-4 text-[11px] text-pine"><div>Tempo médio da fila<p className="mt-1 font-bold font-bold-weight text-[25px] text-ink">{estimate(shopId)} minutos</p></div><div className="flex flex-col items-end gap-1.5 text-right"><Icon name="people" />{peopleLabel(peopleAhead(shopId))} na fila</div></div>
-        {shop.open === false ? <p className={`${card} p-4 text-muted`}>A barbearia não está recebendo novos clientes na fila.</p> : <Button onClick={() => { if (active) { go('queues'); setMessage('Você já tem um atendimento ativo.') } else { go('service') } }}>Entrar na fila</Button>}
+        {shop.open === false ? <p className={`${card} p-4 text-muted`}>A barbearia não está recebendo novos clientes na fila.</p> : shop.open !== undefined && tickets.filter(row => row.shopId === shop.id && openTicket(row)).length >= settings.maxQueue ? <p className={`${card} p-4 text-muted`}>A fila está cheia no momento. Tente novamente em alguns minutos.</p> : <Button onClick={() => { if (active) { go('queues'); setMessage('Você já tem um atendimento ativo.') } else { go('service') } }}>Entrar na fila</Button>}
       </div>
     </div>
   } else if (page === 'service') {
@@ -633,7 +710,7 @@ export default function App() {
           const description = readText(data, 'barber-specialty')
           if (barberName.length < 2 || description.length < 2) { setMessage('Preencha o nome e a especialidade do profissional.'); return }
           const available = data.has('barber-available')
-          const updated = { name: barberName, description, available }
+          const updated = { name: barberName, description, available, image: barberImage }
           setTeam(previous => editingBarber === null ? [...previous, updated] : previous.map((item, index) => index === editingBarber ? updated : item))
           setBusinessTab('team')
           go('business')
@@ -644,6 +721,7 @@ export default function App() {
             <h1 className={heading}>{member ? 'Editar barbeiro' : 'Cadastrar barbeiro'}</h1>
             <p className="text-muted">Informe como esse profissional vai aparecer para os clientes.</p>
           </div>
+          <PhotoPicker label="Foto do barbeiro" value={barberImage} onChange={setBarberImage} />
           <Field label="Nome do barbeiro" name="barber-name" icon="person" placeholder="Ex.: Rafael Costa" defaultValue={member?.name} minLength={2} expanded />
           <Field label="Especialidade" name="barber-specialty" icon="scissors" placeholder="Ex.: Degradê e corte clássico" defaultValue={member?.description} minLength={2} expanded />
           <label className="flex min-h-11 cursor-pointer items-start gap-3 rounded-[14px] bg-mint p-3">
@@ -657,105 +735,203 @@ export default function App() {
     </div>
   } else if (page === 'business' && business && businessSignedIn) {
     const waiting = businessLine.filter(ticket => ticket.status === 'waiting')
+    const confirmed = waiting.filter(ticket => ticket.arriving)
     const history = businessTickets.filter(ticket => !openTicket(ticket))
+    const doneToday = history.filter(ticket => ticket.status === 'done')
+    const absences = history.filter(ticket => ticket.status === 'cancelled')
     const ticketName = (ticket: Ticket) => ticket.customer ?? name
-    const ticketRow = (ticket: Ticket) => <div key={ticket.id} className="flex flex-wrap items-start justify-between gap-2 py-3">
-      <div className="min-w-0"><p className="break-words font-semibold-weight">{ticketName(ticket)}</p><p className="text-muted">{ticket.service} · {timeLabel(ticket.time)}</p><p className="break-words text-muted">Barbeiro: {barberName(ticket)}</p></div>
-      <span className="rounded-full bg-mint px-3 py-1 text-xs font-semibold-weight text-pine">{statusLabels[ticket.status]}</span>
-    </div>
-    content = <div className="mx-auto w-full max-w-[940px] space-y-6 px-5 pb-10 pt-6 sm:px-8">
-      <header className="flex flex-wrap items-center justify-between gap-3">
-        <Brand />
-        <button onClick={() => { setBusinessSignedIn(false); setFilter('near'); go('home') }} className="min-h-11 rounded-xl border border-line bg-white px-4 font-semibold-weight text-pine hover:bg-mint">Ver como cliente</button>
-      </header>
-      <section className="space-y-2">
-        <p className="font-semibold-weight text-pine">Painel da barbearia · Demonstração</p>
-        <h1 className={`${heading} break-words`}>{business.name}</h1>
-        <p className="text-muted">Gerencie sua fila virtual e acompanhe os atendimentos desta sessão.</p>
-      </section>
-      <section aria-label="Resumo da fila" className="grid grid-cols-1 gap-3 min-[390px]:grid-cols-3">
-        {[{ label: 'Na espera', count: waiting.length }, { label: 'Em atendimento', count: businessLine.filter(ticket => ticket.status === 'serving').length }, { label: 'Concluídos', count: history.filter(ticket => ticket.status === 'done').length }].map(item => <div key={item.label} className={`${card} flex items-center justify-between gap-3 p-4 min-[390px]:block`}><p className="text-muted">{item.label}</p><p className="font-bold-weight text-2xl">{item.count}</p></div>)}
-      </section>
-      <nav aria-label="Seções do painel" className="grid grid-cols-2 gap-1 rounded-[14px] border border-line bg-white p-1 sm:grid-cols-4">
-        {businessTabs.map(tab => <button key={tab.id} aria-current={tab.id === businessTab ? 'page' : undefined} onClick={() => { setBusinessTab(tab.id); setMessage('') }} className={`min-h-11 rounded-[10px] px-1 font-semibold-weight ${tab.id === businessTab ? 'bg-mint text-pine' : 'text-muted hover:bg-canvas'}`}>{tab.name}</button>)}
-      </nav>
-      {message && <p role="status" className="rounded-[14px] bg-mint p-4 text-pine">{message}</p>}
-      {businessTab === 'line' && <div className="grid items-start gap-4 md:grid-cols-2">
-        <section className={`${card} space-y-4 p-5`}>
-          <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-lg font-semibold-weight">Atendimento atual</h2><span className="rounded-full bg-canvas px-3 py-1 text-xs font-semibold-weight text-pine">{business.open ? 'Fila aberta' : 'Fila fechada'}</span></div>
-          {serving ? <>
-            {ticketRow(serving)}
-            {serving.status === 'called' && <Button icon="check" onClick={() => changeBusinessTicket(serving, 'serving')}>Iniciar atendimento</Button>}
-            {serving.status === 'serving' && <Button icon="check" onClick={() => changeBusinessTicket(serving, 'done')}>Concluir atendimento</Button>}
-            <Button kind="danger" onClick={() => setModal('businessCancel')}>Cancelar atendimento</Button>
-          </> : <><p className="text-muted">{nextCustomer ? `Próximo da fila: ${ticketName(nextCustomer)}.` : 'Nenhum cliente chamado. Adicione um cliente de teste para experimentar.'}</p>
-            <Button icon="bell" disabled={!nextCustomer} onClick={() => { if (nextCustomer) changeBusinessTicket(nextCustomer, 'called') }}>Chamar próximo</Button>
-          </>}
+    const waitedLabel = (ticket: Ticket) => {
+      const minutes = Math.floor((Date.now() - ticket.time) / 60000)
+      return minutes < 1 ? 'Entrou agora há pouco' : `Aguardando há ${minutes} min`
+    }
+    const dayIndex = new Date().getDay()
+    const todayHours = settings.hours[dayIndex === 0 ? 2 : dayIndex === 6 ? 1 : 0]
+    const weekday = new Intl.DateTimeFormat('pt-BR', { weekday: 'long', day: '2-digit', month: 'long' }).format(Date.now()).replace('-feira', '')
+    const todayLabel = weekday.charAt(0).toUpperCase() + weekday.slice(1)
+    const available = team.filter(member => member.available).length
+    const paused = team.length - available
+    const top = (title: string) => <header className="flex items-center justify-between pt-6"><p className="font-semibold font-semibold-weight text-lg">{title}</p><span className="rounded-full bg-line/60 px-2.5 py-1 font-semibold font-semibold-weight text-[10px] tracking-wide text-muted">GESTÃO</span></header>
+    const banner = message && <p role="status" className="rounded-xl bg-mint p-4 text-pine">{message}</p>
+    const memberChip = (member: TeamMember) => <span className={`rounded-full px-2.5 py-1 font-semibold font-semibold-weight text-[11px] ${member.available ? 'bg-mint text-pine' : 'bg-[#fff6d6] text-[#7a5a00]'}`}>{member.available ? 'Disponível' : 'Pausado'}</span>
+    if (businessTab === 'history') {
+      content = <div className="pt-3"><Header title="Histórico" back={() => setBusinessTab('dashboard')} />
+        <section className={`${column} space-y-4 pb-8 pt-3`}>
+          <div className="space-y-2"><h1 className={heading}>Atendimentos da sessão.</h1><p className="text-muted">Concluídos e cancelados aparecem aqui.</p></div>
+          {history.length ? history.map(ticket => <article key={ticket.id} className={`${card} flex items-center justify-between gap-3 p-4`}>
+            <div className="min-w-0"><p className="break-words font-semibold font-semibold-weight">{ticketName(ticket)}</p><p className="break-words text-xs text-muted">{ticket.service} • {barberName(ticket)} • {timeLabel(ticket.time)}</p></div>
+            <span className={`shrink-0 rounded-full px-2.5 py-1 font-semibold font-semibold-weight text-[11px] ${ticket.status === 'done' ? 'bg-mint text-pine' : 'bg-canvas text-muted'}`}>{statusLabels[ticket.status]}</span>
+          </article>) : <p className={`${card} p-5 text-muted`}>Ainda não há atendimentos concluídos ou cancelados.</p>}
         </section>
-        <section className={`${card} space-y-4 p-5`}>
-          <h2 className="text-lg font-semibold-weight">Clientes na espera</h2>
-          {waiting.length ? <ol className="divide-y divide-line">{waiting.map(ticket => <li key={ticket.id}>{ticketRow(ticket)}</li>)}</ol> : <p className="text-muted">Ainda não há clientes aguardando.</p>}
+      </div>
+    } else if (businessTab === 'line') {
+      const shown = lineFilter === 'confirmed' ? confirmed : waiting
+      content = <div className={`${column} space-y-5 pb-8`}>
+        {top('Fila de clientes')}
+        <div className="space-y-1">
+          <h1 className={heading}>{waiting.length} {waiting.length === 1 ? 'cliente aguardando' : 'clientes aguardando'}</h1>
+          <div className="flex items-center justify-between gap-2 text-xs text-muted"><span className="min-w-0 break-words">{business.name}</span><span className="flex shrink-0 items-center gap-1.5 font-semibold font-semibold-weight text-pine"><Icon name="dot" />Ao vivo • {timeLabel(Date.now())}</span></div>
+        </div>
+        {banner}
+        <div className="flex gap-2">{([{ id: 'all', label: `Todos (${waiting.length})` }, { id: 'confirmed', label: `Confirmados (${confirmed.length})` }] as const).map(option => <button key={option.id} type="button" aria-pressed={lineFilter === option.id} onClick={() => setLineFilter(option.id)} className={`min-h-9 rounded-full border px-3.5 text-xs font-semibold font-semibold-weight ${lineFilter === option.id ? 'border-pine bg-mint text-pine' : 'border-line bg-white text-muted'}`}>{option.label}</button>)}</div>
+        {shown.length ? <ol className="space-y-3">{shown.map(ticket => <li key={ticket.id} className={`${card} space-y-2.5 p-3.5`}>
+          <div className="flex items-center gap-3">
+            <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-mint font-semibold font-semibold-weight text-pine">{waiting.indexOf(ticket) + 1}</span>
+            <div className="min-w-0 flex-1"><p className="break-words font-semibold font-semibold-weight">{ticketName(ticket)}</p><p className="text-[11px] text-muted">{waitedLabel(ticket)}</p></div>
+            <span className={`shrink-0 rounded-full px-2.5 py-1 font-semibold font-semibold-weight text-[11px] ${ticket.arriving ? 'bg-mint text-pine' : 'bg-canvas text-muted'}`}>{ticket.arriving ? 'Confirmado' : 'Aguardando'}</span>
+          </div>
+          <div className="grid grid-cols-3 gap-2">
+            <button type="button" disabled={!!serving} aria-label={`Chamar ${ticketName(ticket)}`} onClick={() => changeBusinessTicket(ticket, 'called')} className="min-h-10 rounded-lg bg-green px-2 text-[11px] font-semibold font-semibold-weight text-ink disabled:opacity-40">Chamar</button>
+            <button type="button" aria-label={`Pular ${ticketName(ticket)}`} onClick={() => skipBusinessTicket(ticket)} className="min-h-10 rounded-lg border border-line bg-white px-2 text-[11px] font-semibold font-semibold-weight hover:bg-canvas">Pular</button>
+            <button type="button" aria-label={`Remover ${ticketName(ticket)}`} onClick={() => changeBusinessTicket(ticket, 'cancelled')} className="min-h-10 rounded-lg border border-line bg-white px-2 text-[11px] font-semibold font-semibold-weight text-[#982a32] hover:bg-canvas">Remover</button>
+          </div>
+        </li>)}</ol> : <p className={`${card} p-5 text-muted`}>{lineFilter === 'confirmed' ? 'Ninguém confirmou presença ainda.' : 'Ainda não há clientes aguardando.'}</p>}
+        {serving && <p className="rounded-xl bg-mint p-3 text-xs text-pine">Há um atendimento em andamento. Conclua-o no Painel para chamar o próximo.</p>}
+        <p className="text-center text-[11px] text-muted">Ordem de chegada • Primeiro barbeiro disponível</p>
+        <div className="space-y-3 border-t border-dashed border-line pt-4">
+          <p className="text-center text-[10px] text-muted">Somente na demonstração</p>
           <Button kind="secondary" icon="person" disabled={!business.open} onClick={() => {
             const index = businessTickets.filter(ticket => ticket.customer).length
             const id = ++ticketId.current
             const customer = demoCustomers[index % demoCustomers.length]
-            const time = Date.now()
-            setTickets(previous => [{ id, customer, shopId: business.id, status: 'waiting', barber: null, service: services[index % services.length].name, time }, ...previous])
+            setTickets(previous => [{ id, customer, shopId: business.id, status: 'waiting', barber: null, service: services[index % services.length].name, time: Date.now(), arriving: index % 2 === 0 }, ...previous])
             setMessage(`${customer} entrou na fila de teste.`)
           }}>Adicionar cliente de teste</Button>
-          {!business.open && <p className="text-muted">Reabra a fila em Configurações para receber novos clientes.</p>}
-        </section>
-      </div>}
-      {businessTab === 'team' && <section className={`${card} space-y-5 p-5`}>
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div className="space-y-1">
-            <h2 className="text-lg font-semibold-weight">Equipe de barbeiros</h2>
-            <p className="text-muted">{team.filter(member => member.available).length} de {team.length} disponíveis para novos atendimentos</p>
-          </div>
-          <div className="w-full sm:w-auto"><Button icon="person" onClick={() => { setEditingBarber(null); go('barberForm') }}>Cadastrar barbeiro</Button></div>
+          {!business.open && <p className="text-center text-xs text-muted">Reabra a fila em Ajustes para receber novos clientes.</p>}
         </div>
-        {team.length ? <ul className="grid gap-3 md:grid-cols-2">
-          {team.map((member, index) => <li key={index} className="space-y-4 rounded-[14px] border border-line bg-canvas p-4">
-            <div className="flex items-start gap-3">
-              <span className="grid size-11 shrink-0 place-items-center rounded-full bg-mint"><Icon name="person" /></span>
-              <div className="min-w-0 flex-1 break-words"><p className="font-semibold-weight">{member.name}</p><p className="text-muted">{member.description}</p><p className={`mt-2 inline-block rounded-full px-2.5 py-1 text-xs font-semibold-weight ${member.available ? 'bg-mint text-pine' : 'bg-white text-muted'}`}>{member.available ? 'Disponível' : 'Indisponível'}</p></div>
-            </div>
-            <div className="flex flex-wrap gap-2">
-              <button aria-label={`Editar ${member.name}`} onClick={() => { setEditingBarber(index); go('barberForm') }} className="min-h-11 rounded-xl border border-line bg-white px-3 font-semibold-weight hover:bg-mint">Editar</button>
-              <button aria-label={`${member.available ? 'Indisponibilizar' : 'Disponibilizar'} ${member.name}`} onClick={() => {
-                setTeam(previous => previous.map((item, position) => position === index ? { ...item, available: !item.available } : item))
-                setMessage(member.available ? 'Profissional removido das novas escolhas. Os atendimentos existentes foram mantidos.' : 'Profissional disponível para novas escolhas.')
-              }} className="min-h-11 rounded-xl border border-line bg-white px-3 font-semibold-weight text-pine hover:bg-mint">{member.available ? 'Indisponibilizar' : 'Disponibilizar'}</button>
-            </div>
-          </li>)}
-        </ul> : <p className="rounded-[14px] bg-canvas p-4 text-muted">Nenhum barbeiro cadastrado. Adicione o primeiro profissional para que os clientes possam escolhê-lo ao entrar na fila.</p>}
-      </section>}
-      {businessTab === 'history' && <section className={`${card} space-y-3 p-5`}>
-        <h2 className="text-lg font-semibold-weight">Histórico de atendimentos</h2>
-        {history.length ? <div className="divide-y divide-line">{history.map(ticketRow)}</div> : <p className="text-muted">Atendimentos concluídos e cancelados aparecerão aqui.</p>}
-      </section>}
-      {businessTab === 'settings' && <div className="grid items-start gap-4 md:grid-cols-2">
-        <section className={`${card} space-y-4 p-5`}>
-          <h2 className="text-lg font-semibold-weight">Disponibilidade da fila</h2>
-          <p className="text-muted">{business.open ? 'Novos clientes podem entrar na fila.' : 'A fila está fechada para novas entradas.'} Quem já entrou pode ser atendido normalmente.</p>
+      </div>
+    } else if (businessTab === 'team') {
+      content = <div className={`${column} space-y-5 pb-8`}>
+        {top('Sua equipe')}
+        <div className="space-y-2"><h1 className={heading}>Quem faz acontecer.</h1><p className="text-xs text-muted">{team.length} {team.length === 1 ? 'barbeiro' : 'barbeiros'} • {available} {available === 1 ? 'disponível' : 'disponíveis'} agora</p></div>
+        {banner}
+        {team.length ? <ul className="space-y-3">{team.map((member, index) => <li key={index} className={`${card} space-y-2.5 p-3.5`}>
+          <div className="flex items-center gap-3">
+            <Photo file={member.image ?? ''} label={member.name} className="size-12 shrink-0 rounded-full" />
+            <div className="min-w-0 flex-1"><p className="break-words font-semibold font-semibold-weight">{member.name}</p><p className="break-words text-xs text-muted">{member.description}</p></div>
+            {memberChip(member)}
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            <button type="button" aria-label={`Editar ${member.name}`} onClick={() => { setEditingBarber(index); setBarberImage(member.image ?? ''); go('barberForm') }} className="min-h-10 rounded-lg border border-line bg-white font-semibold font-semibold-weight text-[11px] hover:bg-canvas">Editar</button>
+            <button type="button" aria-label={`${member.available ? 'Pausar' : 'Reativar'} ${member.name}`} onClick={() => {
+              setTeam(previous => previous.map((item, position) => position === index ? { ...item, available: !item.available } : item))
+              setMessage(member.available ? 'Profissional pausado. Os atendimentos existentes foram mantidos.' : 'Profissional disponível para novas escolhas.')
+            }} className={`min-h-10 rounded-lg font-semibold font-semibold-weight text-[11px] ${member.available ? 'bg-[#fff6d6] text-[#7a5a00]' : 'bg-mint text-pine'}`}>{member.available ? 'Pausar' : 'Reativar'}</button>
+          </div>
+        </li>)}</ul> : <p className={`${card} p-5 text-muted`}>Nenhum barbeiro cadastrado. Adicione o primeiro profissional para que os clientes possam escolhê-lo ao entrar na fila.</p>}
+        <Button icon="person" onClick={() => { setEditingBarber(null); setBarberImage(''); go('barberForm') }}>Cadastrar barbeiro</Button>
+        <Note icon="clock" title="Uma pausa não tira ninguém da fila.">Novos clientes seguem para os barbeiros disponíveis.</Note>
+      </div>
+    } else if (businessTab === 'settings') {
+      content = <div className={`${column} space-y-5 pb-8`}>
+        {top('Configuração')}
+        <div className="space-y-2"><h1 className={heading}>No ritmo da barbearia.</h1><p className="text-muted">Ajuste a fila para o seu dia a dia.</p></div>
+        {banner}
+        <form className="space-y-5" onSubmit={event => {
+          event.preventDefault()
+          const data = new FormData(event.currentTarget)
+          const avgMinutes = Number(data.get('avg'))
+          const maxQueue = Number(data.get('max'))
+          if (!Number.isInteger(avgMinutes) || avgMinutes < 5 || avgMinutes > 240) { setMessage('Informe um tempo médio entre 5 e 240 minutos.'); window.scrollTo(0, 0); return }
+          if (!Number.isInteger(maxQueue) || maxQueue < 1 || maxQueue > 200) { setMessage('Informe um limite de fila entre 1 e 200 pessoas.'); window.scrollTo(0, 0); return }
+          const hours = editingHours ? settings.hours.map((item, index) => ({ ...item, closed: data.has(`closed-${index}`), open: String(data.get(`open-${index}`) || item.open), close: String(data.get(`close-${index}`) || item.close) })) : settings.hours
+          if (hours.some(item => !item.closed && item.open >= item.close)) { setMessage('O horário de abertura precisa ser antes do fechamento.'); window.scrollTo(0, 0); return }
+          setSettings({ avgMinutes, maxQueue, autoNotify: data.has('auto-notify'), hours })
+          setEditingHours(false)
+          setMessage('Configurações salvas.')
+          window.scrollTo(0, 0)
+        }}>
+          <div className={`${card} divide-y divide-line`}>
+            <label className="flex items-center justify-between gap-3 p-4"><span className="min-w-0"><span className="block font-semibold font-semibold-weight">Tempo médio de atendimento</span><span className="block text-[11px] text-muted">Usado para calcular a previsão da fila.</span></span><span className="flex shrink-0 items-center gap-1.5"><input name="avg" type="number" inputMode="numeric" min={5} max={240} defaultValue={settings.avgMinutes} className="h-11 w-16 rounded-xl border border-line bg-canvas px-2 text-right font-semibold font-semibold-weight [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none" /><span className="text-xs text-muted">min</span></span></label>
+            <label className="flex items-center justify-between gap-3 p-4"><span className="min-w-0"><span className="block font-semibold font-semibold-weight">Número máximo da fila</span><span className="block text-[11px] text-muted">A fila fecha ao atingir esse limite.</span></span><span className="flex shrink-0 items-center gap-1.5"><input name="max" type="number" inputMode="numeric" min={1} max={200} defaultValue={settings.maxQueue} className="h-11 w-16 rounded-xl border border-line bg-canvas px-2 text-right font-semibold font-semibold-weight [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none" /><span className="text-xs text-muted">pess.</span></span></label>
+          </div>
+          <section className="space-y-2">
+            <div className="flex items-center justify-between"><h2 className="font-semibold font-semibold-weight">Horário de funcionamento</h2><button type="button" onClick={() => setEditingHours(value => !value)} className="min-h-11 px-1 text-xs font-semibold font-semibold-weight text-pine">{editingHours ? 'Cancelar' : 'Editar'}</button></div>
+            <ul className={`${card} divide-y divide-line`}>{settings.hours.map((item, index) => <li key={item.label} className="flex flex-wrap items-center justify-between gap-2 p-4">
+              <span className="text-xs text-muted">{item.label}</span>
+              {editingHours ? <span className="flex flex-wrap items-center gap-2">
+                <label className="flex items-center gap-1.5 text-xs text-muted"><input name={`closed-${index}`} type="checkbox" defaultChecked={item.closed} className="size-4 accent-pine" />Fechado</label>
+                <input name={`open-${index}`} type="time" defaultValue={item.open} aria-label={`${item.label}: abre às`} className="h-10 rounded-lg border border-line bg-canvas px-2 text-xs" />
+                <input name={`close-${index}`} type="time" defaultValue={item.close} aria-label={`${item.label}: fecha às`} className="h-10 rounded-lg border border-line bg-canvas px-2 text-xs" />
+              </span> : <span className="font-semibold font-semibold-weight text-xs">{item.closed ? 'Fechado' : `${item.open} – ${item.close}`}</span>}
+            </li>)}</ul>
+          </section>
+          <section className="space-y-2">
+            <h2 className="font-semibold font-semibold-weight">Notificações automáticas</h2>
+            <label className={`${card} flex cursor-pointer items-start gap-3 p-4`}>
+              <input name="auto-notify" type="checkbox" role="switch" defaultChecked={settings.autoNotify} className="peer sr-only" />
+              <span aria-hidden="true" className="relative mt-0.5 h-7 w-12 shrink-0 rounded-full bg-line transition-colors after:absolute after:left-1 after:top-1 after:size-5 after:rounded-full after:bg-white after:transition-transform peer-checked:bg-pine peer-checked:after:translate-x-5 peer-focus-visible:ring-2 peer-focus-visible:ring-pine peer-focus-visible:ring-offset-2" />
+              <span className="min-w-0"><span className="block font-semibold font-semibold-weight">Ativadas</span><span className="block text-[11px] text-muted">Avisar o cliente quando for chamado, iniciar ou concluir o atendimento. Desative para não enviar avisos.</span></span>
+            </label>
+          </section>
+          <Button type="submit" icon="check">Salvar alterações</Button>
+        </form>
+        <section className={`${card} space-y-3 p-5`}>
+          <h2 className="font-semibold font-semibold-weight">Disponibilidade da fila</h2>
+          <p className="text-xs text-muted">{business.open ? 'Novos clientes podem entrar na fila.' : 'A fila está fechada para novas entradas.'} Quem já entrou pode ser atendido normalmente.</p>
           <Button kind="secondary" onClick={() => {
             setShops(previous => previous.map(item => item.id === business.id ? { ...item, open: !business.open } : item))
             setMessage(business.open ? 'Fila fechada para novas entradas.' : 'Fila aberta para novas entradas.')
+            window.scrollTo(0, 0)
           }}>{business.open ? 'Fechar fila' : 'Reabrir fila'}</Button>
         </section>
         <form className={`${card} space-y-4 p-5 [&_div.grid]:grid-cols-1`} onSubmit={event => {
           event.preventDefault()
           const details = businessDetails(new FormData(event.currentTarget))
-          if (!details) { setMessage('Confira o nome, o endereço, o bairro e o telefone com DDD.'); return }
+          if (!details) { setMessage('Confira o nome, o endereço, o bairro e o telefone com DDD.'); window.scrollTo(0, 0); return }
           setShops(previous => previous.map(item => item.id === business.id ? { ...item, ...details } : item))
           setMessage('Dados da barbearia atualizados.')
+          window.scrollTo(0, 0)
         }}>
-          <h2 className="text-lg font-semibold-weight">Dados da barbearia</h2>
+          <h2 className="font-semibold font-semibold-weight">Dados da barbearia</h2>
+          <PhotoPicker label="Foto da barbearia" shape="wide" empty="scissors" value={business.image} onChange={image => setShops(previous => previous.map(item => item.id === business.id ? { ...item, image } : item))} />
           <BusinessFields shop={business} />
           <Button type="submit">Salvar dados</Button>
         </form>
-      </div>}
-    </div>
+        <Button kind="secondary" onClick={() => { setBusinessSignedIn(false); setFilter('near'); go('home') }}>Ver como cliente</Button>
+      </div>
+    } else {
+      content = <div className={`${column} space-y-5 pb-8`}>
+        {top('Seu painel')}
+        <div className="flex items-center gap-3">
+          <Photo file={business.image} label={business.name} className="size-14 shrink-0 rounded-2xl" />
+          <div className="min-w-0"><h1 className="break-words font-bold font-bold-weight text-xl leading-tight">{business.name}</h1><p className="text-[11px] text-muted">{todayLabel} • {timeLabel(Date.now())}</p></div>
+        </div>
+        <div className="flex items-center justify-between gap-2"><span className={`flex items-center gap-1.5 rounded-full px-2.5 py-1 font-semibold font-semibold-weight text-[11px] ${business.open ? 'bg-mint text-pine' : 'bg-canvas text-muted'}`}><Icon name="dot" />{business.open ? 'Fila aberta' : 'Fila fechada'}</span><span className="text-[11px] text-muted">Atualizado agora</span></div>
+        {banner}
+        <section aria-label="Resumo do dia" className="grid grid-cols-2 gap-3">
+          {[{ label: 'Clientes aguardando', value: String(waiting.length), detail: `${confirmed.length} ${confirmed.length === 1 ? 'confirmou' : 'confirmaram'} presença`, icon: 'person' as const },
+            { label: 'Atendidos hoje', value: String(doneToday.length), detail: todayHours.closed ? 'Hoje está fechado' : `Desde as ${todayHours.open}`, icon: 'check' as const },
+            { label: 'Ausências', value: String(absences.length), detail: 'Hoje', icon: 'person' as const },
+            { label: 'Tempo médio', value: `${settings.avgMinutes} min`, detail: 'De atendimento', icon: 'clock' as const }].map(item => <div key={item.label} className={`${card} space-y-1 p-4`}>
+            <div className="flex items-center gap-2 text-[11px] text-muted"><Icon name={item.icon} /><span>{item.label}</span></div>
+            <p className="font-bold font-bold-weight text-3xl">{item.value}</p><p className="text-[11px] text-muted">{item.detail}</p>
+          </div>)}
+        </section>
+        {serving ? <section className="space-y-3 rounded-[20px] bg-ink p-5 text-white">
+          <p className="text-[11px] text-white/70">{serving.status === 'called' ? 'Cliente chamado' : 'Em atendimento'}</p>
+          <p className="break-words font-bold font-bold-weight text-2xl">{ticketName(serving)}</p>
+          <p className="text-xs text-white/70">{serving.service} • {barberName(serving)}</p>
+          {serving.status === 'called' && <Button icon="check" onClick={() => changeBusinessTicket(serving, 'serving')}>Iniciar atendimento</Button>}
+          {serving.status === 'serving' && <Button icon="check" onClick={() => changeBusinessTicket(serving, 'done')}>Concluir atendimento</Button>}
+          <button type="button" onClick={() => setModal('businessCancel')} className="min-h-11 w-full font-semibold font-semibold-weight text-sm text-white/80">Cancelar atendimento</button>
+        </section> : <section className="space-y-3 rounded-[20px] bg-ink p-5 text-white">
+          <p className="text-[11px] text-white/70">Próximo da fila</p>
+          {nextCustomer ? <>
+            <p className="break-words font-bold font-bold-weight text-2xl">{ticketName(nextCustomer)}</p>
+            <p className="text-xs text-white/70">{waitedLabel(nextCustomer)} • {nextCustomer.arriving ? 'Presença confirmada' : 'Presença não confirmada'}</p>
+            <Button icon="bell" onClick={() => changeBusinessTicket(nextCustomer, 'called')}>Chamar Próximo</Button>
+          </> : <>
+            <p className="font-bold font-bold-weight text-xl">Ninguém na fila</p>
+            <p className="text-xs text-white/70">Quando alguém entrar, aparece aqui. Para testar, adicione um cliente na aba Fila.</p>
+          </>}
+        </section>}
+        <section className={`${card} space-y-3 p-4`}>
+          <div className="flex items-center justify-between gap-2"><h2 className="font-semibold font-semibold-weight">Equipe de hoje</h2><span className="text-[11px] text-pine">{available} {available === 1 ? 'disponível' : 'disponíveis'}{paused ? ` • ${paused} ${paused === 1 ? 'pausado' : 'pausados'}` : ''}</span></div>
+          {team.length ? <ul className="space-y-2">{team.map((member, index) => <li key={index} className="flex items-center gap-3"><Photo file={member.image ?? ''} label={member.name} className="size-9 shrink-0 rounded-full" /><span className="min-w-0 flex-1 break-words text-xs font-semibold font-semibold-weight">{member.name}</span>{memberChip(member)}</li>)}</ul> : <p className="text-xs text-muted">Cadastre seus barbeiros na aba Barbeiros.</p>}
+        </section>
+        <button type="button" onClick={() => { setBusinessTab('history'); setMessage('') }} className="min-h-11 w-full rounded-xl border border-line bg-white font-semibold font-semibold-weight hover:bg-mint">Ver histórico de atendimentos</button>
+      </div>
+    }
   } else if (page === 'queues') {
     const ticket = active
     const ticketShop = ticket ? shops[ticket.shopId] : undefined
@@ -763,7 +939,7 @@ export default function App() {
     const minutes = ticket ? estimate(ticket.shopId, ticket.barber, ticket) : 0
     const forecast = timeLabel(Date.now() + minutes * 60000)
     const assignedBarber = ticket && ticketShop?.open === undefined ? ticket.barber ?? 0 : null
-    const barberPhoto = assignedBarber !== null ? barbers[assignedBarber]?.image ?? '' : ''
+    const barberPhoto = assignedBarber !== null ? barbers[assignedBarber]?.image ?? '' : ticket && ticket.barber !== null ? team[ticket.barber]?.image ?? '' : ''
     const calledBarber = assignedBarber !== null ? barbers[assignedBarber].name : ticket ? barberName(ticket) : ''
     const banner = message && <p role="status" className="rounded-xl bg-mint p-4 text-pine">{message}</p>
     const live = <span className="flex items-center gap-1.5 font-semibold font-semibold-weight text-xs text-pine"><Icon name="dot" />Ao vivo</span>
@@ -900,7 +1076,7 @@ export default function App() {
       <div className="flex items-center justify-between"><h1 className="font-semibold font-semibold-weight text-lg">Seu perfil</h1><button type="button" onClick={() => go('editProfile')} className="min-h-11 px-1 font-semibold font-semibold-weight text-pine">Editar</button></div>
       {message && <p role="status" className="rounded-xl bg-mint p-4 text-pine">{message}</p>}
       <div className="flex flex-col items-center gap-2 text-center">
-        <span className="grid size-[88px] place-items-center rounded-full bg-mint"><Icon name="profile" /></span>
+        {avatar ? <Photo file={avatar} label={`Foto de ${name}`} className="size-[88px] rounded-full" /> : <span className="grid size-[88px] place-items-center rounded-full bg-mint"><Icon name="profile" /></span>}
         <p className="break-words font-bold font-bold-weight text-2xl">{name}</p>
         <p className="rounded-full bg-mint px-3 py-1 font-semibold font-semibold-weight text-[11px] text-pine">Seu tempo, do seu jeito</p>
       </div>
@@ -924,6 +1100,7 @@ export default function App() {
         setName(updated); go('profile'); setMessage('Perfil atualizado nesta sessão.')
       }}>
         <h1 className={heading}>Editar perfil</h1>
+        <PhotoPicker label="Foto de perfil" value={avatar} onChange={setAvatar} />
         <Field label="Seu nome" name="profile-name" icon="person" placeholder="João Silva" defaultValue={name} expanded minLength={2} />
         {message && <p role="status" className="text-pine">{message}</p>}
         <Button type="submit">Salvar perfil</Button>
@@ -939,6 +1116,12 @@ export default function App() {
   }
 
   const modalTitles = { filter: 'Filtrar barbearias', location: 'Sua região', recover: 'Recuperar senha', cancel: 'Sair da fila?', businessCancel: 'Cancelar atendimento?', logout: 'Sair da demonstração?', rate: 'Avaliar experiência', security: 'Segurança', help: 'Ajuda' }
+  const showBusinessNav = page === 'business' && !!business && businessSignedIn
+  const businessNavTab = businessTab === 'history' ? 'dashboard' : businessTab
+  const businessNavTabs: { id: BusinessTab; label: string; glyph?: 'grid' | 'sliders'; icon?: IconName }[] = [
+    { id: 'dashboard', label: 'Painel', glyph: 'grid' }, { id: 'line', label: 'Fila', icon: 'list' },
+    { id: 'team', label: 'Barbeiros', icon: 'scissors' }, { id: 'settings', label: 'Ajustes', glyph: 'sliders' },
+  ]
   return <div className={`flex min-h-dvh w-full flex-col ${page === 'welcome' || page === 'tour' ? 'bg-white' : 'bg-canvas'}`}>
     <main ref={main} tabIndex={-1} className="flex-1 outline-none">{content}</main>
     {onTab && <nav aria-label="Navegação principal" className="sticky bottom-0 border-t border-line bg-white pb-[env(safe-area-inset-bottom)]">
@@ -948,13 +1131,20 @@ export default function App() {
         </button>)}
       </div>
     </nav>}
+    {showBusinessNav && <nav aria-label="Navegação da gestão" className="sticky bottom-0 border-t border-line bg-white pb-[env(safe-area-inset-bottom)]">
+      <div className="mx-auto grid w-full max-w-[550px] grid-cols-4">
+        {businessNavTabs.map(tab => <button key={tab.id} onClick={() => { setBusinessTab(tab.id); setMessage('') }} aria-current={businessNavTab === tab.id ? 'page' : undefined} className={`flex min-h-[72px] flex-col items-center justify-center gap-1 rounded-xl px-0.5 py-2 text-[10px] ${businessNavTab === tab.id ? 'font-semibold font-semibold-weight text-pine' : 'text-muted hover:text-pine'}`}>
+          <span className={`grid h-[30px] w-12 place-items-center rounded-full ${businessNavTab === tab.id ? 'bg-mint' : ''}`}>{tab.glyph ? <Glyph kind={tab.glyph} className={businessNavTab === tab.id ? 'text-pine' : 'text-muted'} /> : <Icon name={tab.icon as IconName} />}</span>{tab.label}
+        </button>)}
+      </div>
+    </nav>}
     {modal && <Dialog title={modalTitles[modal]} onClose={close}>
       {modal === 'filter' && <div className="space-y-2">{[{ id: 'near', text: 'Mais próximas' }, { id: 'wait', text: 'Menor tempo de espera' }, { id: 'saved', text: 'Somente salvas' }].map(option => <button key={option.id} aria-pressed={filter === option.id} onClick={() => { setFilter(option.id); close() }} className={`flex min-h-11 w-full items-center justify-between gap-2 rounded-xl border px-3 text-left ${filter === option.id ? 'border-pine bg-mint' : 'border-line'}`}>{option.text}{filter === option.id && <Icon name="selected" />}</button>)}</div>}
       {modal === 'location' && <div className="space-y-4"><p className="text-muted">As barbearias de exemplo ficam em Vila Mariana. Uma barbearia cadastrada nesta sessão aparece na lista com o bairro informado.</p><Button icon="check" onClick={close}>Voltar à lista</Button></div>}
       {modal === 'recover' && <div className="space-y-4"><p className="text-muted">O acesso é simulado; nenhum código é enviado. Você pode voltar e usar um telefone fictício com qualquer senha para entrar.</p><Button onClick={close}>Voltar ao acesso</Button></div>}
       {modal === 'cancel' && <div className="space-y-3"><p className="text-muted">Você perderá sua posição. Se entrar novamente, irá para o fim da fila.</p><Button kind="secondary" onClick={close}>Continuar na fila</Button><Button kind="danger" onClick={() => { if (active) { updateTicket(active, 'cancelled'); notify('Você saiu da fila.'); setMessage('Você saiu da fila.') } close() }}>Confirmar saída</Button></div>}
       {modal === 'businessCancel' && <div className="space-y-3"><p className="text-muted">O atendimento será removido da fila e registrado no histórico como cancelado.</p><Button kind="secondary" onClick={close}>Manter atendimento</Button><Button kind="danger" onClick={() => { if (serving) changeBusinessTicket(serving, 'cancelled'); close() }}>Confirmar cancelamento</Button></div>}
-      {modal === 'logout' && <div className="space-y-3"><p className="text-muted">O histórico, os favoritos, a fila ativa e a barbearia cadastrada nesta sessão serão apagados.</p><Button kind="secondary" onClick={close}>Continuar na demonstração</Button><Button kind="danger" onClick={() => { setTickets([]); setShops(initialShops); setShopId(0); setBusinessId(null); setBusinessCredentials(null); setBusinessSignedIn(false); setTeam([]); setEditingBarber(null); setBusinessTab('line'); setCounts(initialShops.map(item => item.count)); setAlerts([]); setUnread(false); setFavorites([]); setFilter('near'); setName('João'); close(); go('login') }}>Confirmar saída</Button></div>}
+      {modal === 'logout' && <div className="space-y-3"><p className="text-muted">O histórico, os favoritos, a fila ativa e a barbearia cadastrada nesta sessão serão apagados.</p><Button kind="secondary" onClick={close}>Continuar na demonstração</Button><Button kind="danger" onClick={() => { setTickets([]); setShops(initialShops); setShopId(0); setBusinessId(null); setBusinessCredentials(null); setBusinessSignedIn(false); setTeam([]); setEditingBarber(null); setBusinessTab('dashboard'); setAvatar(''); setBusinessPhoto(''); setBarberImage(''); setSettings(defaultSettings); setEditingHours(false); setLineFilter('all'); setCounts(initialShops.map(item => item.count)); setAlerts([]); setUnread(false); setFavorites([]); setFilter('near'); setName('João'); close(); go('login') }}>Confirmar saída</Button></div>}
       {modal === 'rate' && <div className="space-y-4"><p className="text-muted">Como foi seu atendimento?</p><div className="flex justify-center gap-1" role="radiogroup" aria-label="Nota">{[1, 2, 3, 4, 5].map(n => <button key={n} type="button" role="radio" aria-checked={stars === n} aria-label={`${n} de 5`} onClick={() => setStars(n)} className={`grid size-12 place-items-center rounded-xl text-3xl ${n <= stars ? 'text-[#f5b301]' : 'text-line'}`}>★</button>)}</div><Button disabled={!stars} onClick={sendRating}>Enviar avaliação</Button></div>}
       {modal === 'security' && <div className="space-y-4"><p className="text-muted">Esta é uma demonstração: os dados ficam apenas na memória do navegador e somem ao recarregar a página. Nada é enviado para um servidor.</p><Button onClick={close}>Entendi</Button></div>}
       {modal === 'help' && <div className="space-y-4"><ol className="list-decimal space-y-1 pl-5 text-muted"><li>Escolha uma barbearia e o serviço.</li><li>Entre na fila e acompanhe sua posição.</li><li>Avise quando estiver a caminho e confirme sua chegada.</li></ol><p className="text-muted">Dúvidas sobre um atendimento? Ligue para a barbearia pelo telefone da tela de detalhes.</p><Button onClick={close}>Fechar</Button></div>}
