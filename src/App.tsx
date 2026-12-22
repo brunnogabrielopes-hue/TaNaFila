@@ -15,7 +15,7 @@ const icons = {
   coffee: '1a8f524d46d32163.svg', storyList: '0aac643de262443b.svg', ring: 'cdc6f874acedbdf4.svg',
 }
 type IconName = keyof typeof icons
-type Page = 'welcome' | 'tour' | 'login' | 'signup' | 'shop' | 'service' | 'barber' | 'confirm' | 'businessLogin' | 'business' | 'barberForm' | 'editProfile' | 'history' | Tab
+type Page = 'welcome' | 'tour' | 'login' | 'signup' | 'shop' | 'service' | 'barber' | 'confirm' | 'businessLogin' | 'business' | 'barberForm' | 'editProfile' | 'history' | 'devLogin' | 'dev' | Tab
 type Tab = 'home' | 'queues' | 'notifications' | 'profile'
 type ModalName = 'filter' | 'location' | 'recover' | 'cancel' | 'businessCancel' | 'logout' | 'rate' | 'security' | 'help'
 type Status = 'waiting' | 'called' | 'serving' | 'done' | 'cancelled'
@@ -31,12 +31,38 @@ const defaultSettings: BusinessSettings = { avgMinutes: 25, maxQueue: 20, autoNo
   { label: 'Domingo', open: '09:00', close: '19:00', closed: true },
 ] }
 type BusinessCredentials = { email: string; salt: string; digest: string }
-type Shop = { id: number; name: string; image: string; distance: string; score: string; reviews: number; wait: number; count: number; address: string; phone: string; area: string; open?: boolean }
+type Shop = { id: number; name: string; image: string; distance: string; score: string; reviews: number; wait: number; count: number; address: string; phone: string; area: string; open?: boolean; photos?: string[]; about?: string; instagram?: string; amenities?: string[] }
 
 const initialShops: Shop[] = [
-  { id: 0, name: 'Barbearia Alvorada', image: 'd344af4da06c6b18.png', distance: '800 m', score: '4,9', reviews: 128, wait: 25, count: 3, address: 'Rua Domingos de Morais, 820', phone: '(11) 3456-7890', area: 'Vila Mariana' },
-  { id: 1, name: 'Barbearia Central', image: 'b59649f19154bdbe.png', distance: '1,2 km', score: '4,8', reviews: 96, wait: 40, count: 5, address: 'Rua Vergueiro, 2.126', phone: '(11) 3456-7812', area: 'Vila Mariana' },
+  { id: 0, name: 'Barbearia Alvorada', image: 'd344af4da06c6b18.png', distance: '800 m', score: '4,9', reviews: 128, wait: 25, count: 3, address: 'Rua Domingos de Morais, 820', phone: '(11) 3456-7890', area: 'Vila Mariana', photos: ['d344af4da06c6b18.png'], about: 'Cortes clássicos e modernos em um ambiente tranquilo, com atendimento por fila virtual.', amenities: ['Wi-Fi', 'Café', 'Aceita cartão', 'Aceita Pix'] },
+  { id: 1, name: 'Barbearia Central', image: 'b59649f19154bdbe.png', distance: '1,2 km', score: '4,8', reviews: 96, wait: 40, count: 5, address: 'Rua Vergueiro, 2.126', phone: '(11) 3456-7812', area: 'Vila Mariana', photos: ['b59649f19154bdbe.png'], about: 'Barbearia de bairro com equipe experiente e horário estendido.', amenities: ['Ar-condicionado', 'Estacionamento', 'Aceita cartão'] },
 ]
+type SystemMode = 'qa' | 'marketplace' | 'exclusive'
+type SystemConfig = { mode: SystemMode; exclusiveShopId: number | null }
+const systemModes: { id: SystemMode; title: string; text: string }[] = [
+  { id: 'qa', title: 'QA (testes)', text: 'Barbearias de demonstração e ferramentas para simular a fila. Mostra o aviso "Ambiente de testes".' },
+  { id: 'marketplace', title: 'Marketplace', text: 'Vários clientes e várias barbearias. O cliente escolhe a barbearia na lista. Aparecem só as barbearias cadastradas.' },
+  { id: 'exclusive', title: 'App exclusivo', text: 'Vários clientes e uma única barbearia. O cliente já abre direto na barbearia, sem lista de outras.' },
+]
+const configKey = 'tanafila:config'
+const maxPhotos = 10
+const amenityOptions = ['Wi-Fi', 'Café', 'Estacionamento', 'Ar-condicionado', 'Acessibilidade', 'Aceita cartão', 'Aceita Pix']
+const devAccessCode: string = import.meta.env.VITE_DEV_ACCESS_CODE ?? (import.meta.env.DEV ? 'tanafila-dev' : '')
+const isMode = (value: unknown): value is SystemMode => value === 'qa' || value === 'marketplace' || value === 'exclusive'
+
+function loadConfig(): SystemConfig {
+  const fallback: SystemConfig = { mode: isMode(import.meta.env.VITE_APP_MODE) ? import.meta.env.VITE_APP_MODE : 'qa', exclusiveShopId: null }
+  try {
+    const saved = JSON.parse(localStorage.getItem(configKey) ?? 'null')
+    if (saved && isMode(saved.mode)) return { mode: saved.mode, exclusiveShopId: typeof saved.exclusiveShopId === 'number' ? saved.exclusiveShopId : null }
+  } catch {
+    // armazenamento indisponível ou conteúdo inválido: usa o padrão
+  }
+  return fallback
+}
+
+const shopPhotos = (shop: Shop) => shop.photos?.length ? shop.photos : shop.image ? [shop.image] : []
+
 const services = [
   { name: 'Corte de cabelo', detail: 'Corte e finalização', duration: 30 },
   { name: 'Barba', detail: 'Aparar e desenhar a barba', duration: 20 },
@@ -141,6 +167,67 @@ function PhotoPicker({ label, value, onChange, shape = 'round', empty = 'person'
   </div>
 }
 
+function ShopGallery({ photos, label, open }: { photos: string[]; label: string; open?: boolean }) {
+  const track = useRef<HTMLDivElement>(null)
+  const [index, setIndex] = useState(0)
+  function show(next: number) {
+    const element = track.current
+    if (!element) return
+    const target = Math.min(photos.length - 1, Math.max(0, next))
+    element.scrollTo({ left: target * element.clientWidth, behavior: 'smooth' })
+    setIndex(target)
+  }
+  const list = photos.length ? photos : ['']
+  return <div role="region" aria-roledescription="carrossel" aria-label={`Fotos da ${label}`} className="relative overflow-hidden rounded-[20px]">
+    <div ref={track} onScroll={event => setIndex(Math.round(event.currentTarget.scrollLeft / Math.max(1, event.currentTarget.clientWidth)))} className="flex snap-x snap-mandatory overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+      {list.map((file, position) => <Photo key={`${position}-${file.slice(-24)}`} file={file} label={`Interior da ${label}, foto ${position + 1} de ${list.length}`} className="h-[157px] min-w-full shrink-0 snap-center sm:h-[205px]" />)}
+    </div>
+    <div className="pointer-events-none absolute left-0 top-0 w-full pl-3"><OpenBadge open={open} /></div>
+    {list.length > 1 && <>
+      <button type="button" aria-label="Foto anterior" disabled={index === 0} onClick={() => show(index - 1)} className="absolute left-2 top-1/2 grid size-11 -translate-y-1/2 place-items-center rounded-full bg-white/90 text-lg shadow disabled:opacity-0">‹</button>
+      <button type="button" aria-label="Próxima foto" disabled={index === list.length - 1} onClick={() => show(index + 1)} className="absolute right-2 top-1/2 grid size-11 -translate-y-1/2 place-items-center rounded-full bg-white/90 text-lg shadow disabled:opacity-0">›</button>
+      <p aria-live="polite" className="absolute bottom-2 right-2 rounded-full bg-ink/70 px-2.5 py-1 text-[11px] text-white">{index + 1}/{list.length}</p>
+    </>}
+  </div>
+}
+
+function PhotoGalleryEditor({ photos, onChange }: { photos: string[]; onChange: (photos: string[]) => void }) {
+  const input = useRef<HTMLInputElement>(null)
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  async function pick(event: ChangeEvent<HTMLInputElement>) {
+    const files = [...(event.target.files ?? [])]
+    event.target.value = ''
+    if (!files.length) return
+    const room = maxPhotos - photos.length
+    setBusy(true)
+    const added: string[] = []
+    const problems: string[] = []
+    for (const file of files.slice(0, room)) {
+      try { added.push(await readImage(file)) } catch (problem) { problems.push(problem instanceof Error ? problem.message : 'Não foi possível usar uma das fotos.') }
+    }
+    if (files.length > room) problems.push(`O limite é de ${maxPhotos} fotos. ${files.length - room === 1 ? '1 foto ficou de fora.' : `${files.length - room} fotos ficaram de fora.`}`)
+    setBusy(false)
+    if (added.length) onChange([...photos, ...added])
+    setError(problems.join(' '))
+  }
+  return <div className="space-y-3">
+    <div className="flex items-center justify-between gap-2"><p className="font-semibold font-semibold-weight">Fotos da barbearia</p><p className="text-xs text-muted" aria-live="polite">{photos.length} de {maxPhotos}</p></div>
+    <ul className="grid grid-cols-3 gap-2">
+      {photos.map((file, position) => <li key={`${position}-${file.slice(-24)}`} className="relative">
+        <Photo file={file} label={`Foto ${position + 1}${position === 0 ? ' (capa)' : ''}`} className="aspect-square w-full rounded-xl" />
+        {position === 0 && <span className="absolute left-1.5 top-1.5 rounded-full bg-ink/80 px-2 py-0.5 text-[10px] text-white">Capa</span>}
+        <button type="button" aria-label={`Remover foto ${position + 1}`} onClick={() => onChange(photos.filter((_, other) => other !== position))} className="absolute right-1 top-1 grid size-8 place-items-center rounded-full bg-white/95 text-base text-[#982a32] shadow">×</button>
+        {position > 0 && <button type="button" onClick={() => onChange([file, ...photos.filter((_, other) => other !== position)])} className="absolute inset-x-1.5 bottom-1.5 min-h-8 rounded-lg bg-white/95 text-[10px] font-semibold font-semibold-weight shadow">Tornar capa</button>}
+      </li>)}
+      {photos.length < maxPhotos && <li><button type="button" disabled={busy} onClick={() => input.current?.click()} className="grid aspect-square w-full place-items-center rounded-xl border border-dashed border-pine bg-mint text-center text-[11px] font-semibold font-semibold-weight text-pine disabled:opacity-60"><span><span className="block text-2xl leading-none">+</span>{busy ? 'Enviando…' : 'Adicionar'}</span></button></li>}
+    </ul>
+    {error && <p role="alert" className="text-xs text-[#982a32]">{error}</p>}
+    <p className="text-[11px] text-muted">A primeira foto é a capa. JPG, PNG ou WebP, até {maxPhotos} fotos.</p>
+    <input ref={input} type="file" accept="image/*" multiple onChange={pick} className="hidden" aria-hidden="true" tabIndex={-1} />
+  </div>
+}
+
 function BellArt({ size = 44 }: { size?: number }) {
   return <svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="#16324f" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" /><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" /><path d="M12 2v1" /></svg>
 }
@@ -229,12 +316,29 @@ function BusinessFields({ shop }: { shop?: Shop }) {
     <Field name="business-phone" label="Telefone comercial" placeholder="(11) 3456-0000" icon="phone" type="tel" autoComplete="tel" defaultValue={shop?.phone} expanded />
     <Field name="business-address" label="Endereço em São Paulo" placeholder="Rua e número" icon="pin" autoComplete="street-address" defaultValue={shop?.address} minLength={4} expanded />
     <Field name="business-area" label="Bairro" placeholder="Vila Mariana" icon="pin" defaultValue={shop?.area} minLength={2} expanded />
+    <div className="space-y-2 sm:col-span-2">
+      <label htmlFor="business-about" className="block font-medium font-medium-weight text-sm">Sobre a barbearia (opcional)</label>
+      <textarea id="business-about" name="business-about" maxLength={300} rows={4} defaultValue={shop?.about} placeholder="Conte o que torna a sua barbearia especial." className="w-full rounded-[14px] border border-line bg-white p-3.5 text-sm placeholder:text-muted focus-within:border-pine" />
+    </div>
+    <div className="space-y-2 sm:col-span-2">
+      <label htmlFor="business-instagram" className="block font-medium font-medium-weight text-sm">Instagram (opcional)</label>
+      <input id="business-instagram" name="business-instagram" maxLength={31} defaultValue={shop?.instagram ? `@${shop.instagram}` : ''} placeholder="@suabarbearia" autoComplete="off" className="h-[54px] w-full rounded-[14px] border border-line bg-white px-3.5 text-sm placeholder:text-muted" />
+    </div>
+    <fieldset className="space-y-2 sm:col-span-2">
+      <legend className="mb-1 font-medium font-medium-weight text-sm">Comodidades</legend>
+      <div className="flex flex-wrap gap-2">{amenityOptions.map(item => <label key={item} className="flex min-h-11 cursor-pointer items-center gap-2 rounded-full border border-line bg-white px-3.5 text-xs has-[:checked]:border-pine has-[:checked]:bg-mint"><input type="checkbox" name="amenity" value={item} defaultChecked={shop?.amenities?.includes(item)} className="size-4 accent-pine" />{item}</label>)}</div>
+    </fieldset>
   </div>
 }
 
 function businessDetails(data: FormData) {
-  const details = { name: readText(data, 'business-name'), phone: readText(data, 'business-phone'), address: readText(data, 'business-address'), area: readText(data, 'business-area') }
-  return details.name.length >= 2 && details.address.length >= 4 && details.area.length >= 2 && /^\d{10,13}$/.test(details.phone.replace(/\D/g, '')) ? details : null
+  const handle = readText(data, 'business-instagram').replace(/^@/, '')
+  const details = {
+    name: readText(data, 'business-name'), phone: readText(data, 'business-phone'), address: readText(data, 'business-address'), area: readText(data, 'business-area'),
+    about: readText(data, 'business-about').slice(0, 300), instagram: handle, amenities: data.getAll('amenity').map(String).filter(item => amenityOptions.includes(item)),
+  }
+  const validHandle = !handle || /^[A-Za-z0-9._]{1,30}$/.test(handle)
+  return validHandle && details.name.length >= 2 && details.address.length >= 4 && details.area.length >= 2 && /^\d{10,13}$/.test(details.phone.replace(/\D/g, '')) ? details : null
 }
 
 function Dialog({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
@@ -268,7 +372,11 @@ export default function App() {
   const [team, setTeam] = useState<TeamMember[]>([])
   const [editingBarber, setEditingBarber] = useState<number | null>(null)
   const [service, setService] = useState(0)
-  const [shopId, setShopId] = useState(0)
+  const [selectedShopId, setShopId] = useState(0)
+  const [config, setConfig] = useState(loadConfig)
+  const [devSignedIn, setDevSignedIn] = useState(false)
+  const [devAttempts, setDevAttempts] = useState(0)
+  const [devLockedUntil, setDevLockedUntil] = useState(0)
   const [barber, setBarber] = useState<number | null>(null)
   const [choose, setChoose] = useState(false)
   const [counts, setCounts] = useState(initialShops.map(shop => shop.count))
@@ -281,7 +389,7 @@ export default function App() {
   const [message, setMessage] = useState('')
   const [rateId, setRateId] = useState<number | null>(null)
   const [avatar, setAvatar] = useState('')
-  const [businessPhoto, setBusinessPhoto] = useState('')
+  const [businessPhotos, setBusinessPhotos] = useState<string[]>([])
   const [barberImage, setBarberImage] = useState('')
   const [lineFilter, setLineFilter] = useState<'all' | 'confirmed'>('all')
   const [settings, setSettings] = useState(defaultSettings)
@@ -290,6 +398,12 @@ export default function App() {
   const main = useRef<HTMLElement>(null)
   const ticketId = useRef(0)
   const nearNotice = useRef<number | null>(null)
+  const systemMode = config.mode
+  const isQa = systemMode === 'qa'
+  const exclusiveShop = systemMode === 'exclusive' ? shops.find(item => item.id === config.exclusiveShopId) ?? shops.find(item => item.open !== undefined) : undefined
+  const catalog = systemMode === 'exclusive' ? (exclusiveShop ? [exclusiveShop] : []) : systemMode === 'marketplace' ? shops.filter(item => item.open !== undefined) : shops
+  const shopId = exclusiveShop ? exclusiveShop.id : selectedShopId
+  const shopPage: Page = systemMode === 'exclusive' ? 'home' : 'shop'
   const shop = shops[shopId]
   const business = businessId === null ? undefined : shops[businessId]
   const shopBarbers = shop.open === undefined
@@ -322,6 +436,12 @@ export default function App() {
     setAlerts(previous => [{ message: text, time: Date.now() }, ...previous])
     if (page !== 'notifications') setUnread(true)
   }
+
+  useEffect(() => {
+    try { localStorage.setItem(configKey, JSON.stringify(config)) } catch {
+      // armazenamento indisponível: a configuração vale só nesta sessão
+    }
+  }, [config])
 
   useEffect(() => {
     window.scrollTo(0, 0)
@@ -376,12 +496,23 @@ export default function App() {
     setRateId(null); setStars(0); close(); setMessage('Avaliação enviada. Obrigado!')
   }
 
+  function submitDev(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const now = Date.now()
+    if (now < devLockedUntil) { setMessage('Muitas tentativas. Aguarde alguns segundos e tente de novo.'); return }
+    const code = String(new FormData(event.currentTarget).get('dev-code') ?? '')
+    if (devAccessCode && code === devAccessCode) { setDevSignedIn(true); setDevAttempts(0); go('dev'); return }
+    const attempts = devAttempts + 1
+    if (attempts >= 5) { setDevLockedUntil(now + 30000); setDevAttempts(0) } else setDevAttempts(attempts)
+    setMessage(devAccessCode ? 'Código incorreto.' : 'O acesso dev não está configurado neste ambiente.')
+  }
+
   function openShop(id: number) {
-    setShopId(id); setBarber(null); setChoose(false); setService(0); go('shop')
+    setShopId(id); setBarber(null); setChoose(false); setService(0); go(shopPage)
   }
 
   function joinQueue() {
-    if (shop.open === false || (shop.open !== undefined && tickets.filter(row => row.shopId === shopId && openTicket(row)).length >= settings.maxQueue)) { go('shop'); return }
+    if (shop.open === false || (shop.open !== undefined && tickets.filter(row => row.shopId === shopId && openTicket(row)).length >= settings.maxQueue)) { go(shopPage); return }
     if (barber !== null && !shopBarbers.some(member => member.index === barber)) { go('barber'); setBarber(null); setChoose(false); setMessage('O barbeiro selecionado não está disponível. Escolha outra opção.'); return }
     if (active) { go('queues'); setMessage('Você já tem um atendimento ativo. Conclua-o ou saia da fila para entrar em outra.'); return }
     const now = Date.now()
@@ -444,7 +575,7 @@ export default function App() {
     if (page === 'signup' && signupRole === 'business') {
       if (businessCredentials) { openBusinessLogin('login'); return }
       const details = businessDetails(data)
-      if (!details) { setMessage('Confira o nome, o endereço, o bairro e o telefone comercial com DDD.'); return }
+      if (!details) { setMessage('Confira o nome, o endereço, o bairro, o telefone comercial com DDD e o Instagram.'); return }
       const email = readText(data, 'business-email').toLowerCase()
       const password = String(data.get('business-password') ?? '')
       if (password.trim().length < 8) { setMessage('Crie uma senha fictícia com pelo menos 8 caracteres.'); return }
@@ -454,8 +585,9 @@ export default function App() {
         const digest = await demoPasswordDigest(password, salt)
         if (!form.isConnected) return
         const id = shops.length
-        setShops(previous => [...previous, { id, ...details, image: businessPhoto, distance: '', score: '', reviews: 0, wait: 0, count: 0, open: true }])
+        setShops(previous => [...previous, { id, ...details, image: businessPhotos[0] ?? '', photos: businessPhotos, distance: '', score: '', reviews: 0, wait: 0, count: 0, open: true }])
         setBusinessId(id)
+        if (systemMode === 'exclusive') setConfig(previous => ({ ...previous, exclusiveShopId: id }))
         setBusinessCredentials({ email, salt, digest })
         setBusinessSignedIn(true)
         setBusinessTab('team')
@@ -476,6 +608,40 @@ export default function App() {
       setName(input.split(/\s+/)[0])
     }
     go('home')
+  }
+
+  const renderShop = (embedded: boolean) => {
+    const saved = favorites.includes(shopId)
+    return <div className="pt-3">
+      {embedded ? <header className={`${column} flex min-h-[68px] items-center`}><Brand /></header> : <Header title="A barbearia" back={() => go('home')} action={<button aria-pressed={saved} onClick={() => setFavorites(previous => saved ? previous.filter(id => id !== shopId) : [...previous, shopId])} className="min-h-11 font-medium font-medium-weight text-xs text-pine hover:underline">{saved ? '♥ Salva' : '♡ Salvar'}</button>} />}
+      <div className={`${column} space-y-5 pb-8 pt-3`}>
+        <ShopGallery key={shopId} photos={shopPhotos(shop)} label={shop.name} open={shop.open} />
+        <div className="space-y-1.5 break-words"><h1 className="font-bold font-bold-weight text-[25px] leading-tight tracking-[-0.5px]">{shop.name}</h1>{shop.score ? <p className="flex items-center gap-1.5 text-[11px] text-muted"><Icon name="detailStar" />{shop.score} ({shop.reviews} avaliações) &nbsp;•&nbsp; a {shop.distance} de você</p> : <p className="text-muted">{shop.area}{isQa ? ' · Barbearia da demonstração' : ''}</p>}</div>
+        <div className={`${card} px-4 py-2 text-xs text-muted`}>
+          {shop.open !== undefined ? <div className="flex min-h-11 items-center gap-2.5 break-words text-sm"><Icon name="pin" /><span className="min-w-0">{shop.address} · {shop.area}</span></div> : <><a className="flex min-h-11 items-center gap-2.5 hover:underline" href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${shop.address}, ${shop.area}, São Paulo`)}`} target="_blank" rel="noreferrer">
+            <Icon name="pin" /><span className="flex-1"><span className="block font-medium font-medium-weight text-[11px] text-ink">{shop.address}</span><span className="text-[10px]">{shop.area}, São Paulo</span></span><Icon name="external" />
+          </a>
+          <div className="flex min-h-8 items-center gap-2.5"><Icon name="detailClock" /><span className="flex-1">Seg a sáb</span><span className="font-semibold font-semibold-weight text-ink">09:00 às 19:00</span></div>
+          <a className="flex min-h-11 items-center gap-2.5 hover:underline" href={`tel:+55${shop.phone.replace(/\D/g, '')}`}><Icon name="detailPhone" /><span className="flex-1">Telefone</span><span className="font-semibold font-semibold-weight text-ink">{shop.phone}</span></a></>}
+          {shop.open !== undefined && <p className="flex min-h-11 items-center gap-2.5 text-sm"><Icon name="detailPhone" />{shop.phone}</p>}
+          {shop.id === businessId && <ul className="space-y-1 border-t border-line py-2.5">{settings.hours.map(item => <li key={item.label} className="flex items-center justify-between gap-2 text-sm"><span>{item.label}</span><span className="font-semibold font-semibold-weight text-ink">{item.closed ? 'Fechado' : `${item.open} – ${item.close}`}</span></li>)}</ul>}
+        </div>
+        {(shop.about || shop.amenities?.length || shop.instagram) && <section className={`${card} space-y-4 p-4`}>
+          {shop.about && <div className="space-y-1"><h2 className="font-semibold font-semibold-weight text-base">Sobre</h2><p className="whitespace-pre-line break-words text-sm text-muted">{shop.about}</p></div>}
+          {!!shop.amenities?.length && <div className="space-y-2"><h2 className="font-semibold font-semibold-weight text-base">Comodidades</h2><ul className="flex flex-wrap gap-2">{shop.amenities.map(item => <li key={item} className="rounded-full bg-mint px-3 py-1.5 text-xs text-pine">{item}</li>)}</ul></div>}
+          {shop.instagram && <a className="flex min-h-11 items-center gap-2 text-sm font-semibold font-semibold-weight text-pine hover:underline" href={`https://instagram.com/${shop.instagram}`} target="_blank" rel="noreferrer">@{shop.instagram} no Instagram</a>}
+        </section>}
+        <div className="space-y-3">
+          <div className="flex items-center justify-between gap-2"><h2 className="font-semibold font-semibold-weight text-base">Barbeiros disponíveis</h2><p className="shrink-0 text-sm text-pine">{shopBarbers.length} agora</p></div>
+          {shopBarbers.length ? <div className="grid gap-2.5 min-[390px]:grid-cols-2">{shopBarbers.map(item => <div key={item.index} className="flex items-center gap-2 rounded-[14px] bg-white p-2.5">
+            {item.image ? <Photo file={item.image} label={item.name} className="size-[34px] shrink-0 rounded-full" /> : <span className="grid size-[34px] shrink-0 place-items-center rounded-full bg-mint"><Icon name="person" /></span>}
+            <div className="min-w-0 break-words"><p className={`font-semibold-weight ${item.image ? 'text-[10px]' : 'text-sm'}`}>{item.name}</p><p className={`text-pine ${item.image ? 'text-[9px]' : 'text-sm'}`}>Disponível</p></div>
+          </div>)}</div> : <p className="rounded-[14px] bg-white p-4 text-muted">Nenhum profissional está listado como disponível.</p>}
+        </div>
+        <div className="flex items-center justify-between gap-3 rounded-[20px] bg-mint p-4 text-[11px] text-pine"><div>Tempo médio da fila<p className="mt-1 font-bold font-bold-weight text-[25px] text-ink">{estimate(shopId)} minutos</p></div><div className="flex flex-col items-end gap-1.5 text-right"><Icon name="people" />{peopleLabel(peopleAhead(shopId))} na fila</div></div>
+        {shop.open === false ? <p className={`${card} p-4 text-muted`}>A barbearia não está recebendo novos clientes na fila.</p> : shop.open !== undefined && tickets.filter(row => row.shopId === shop.id && openTicket(row)).length >= settings.maxQueue ? <p className={`${card} p-4 text-muted`}>A fila está cheia no momento. Tente novamente em alguns minutos.</p> : <Button onClick={() => { if (active) { go('queues'); setMessage('Você já tem um atendimento ativo.') } else { go('service') } }}>Entrar na fila</Button>}
+      </div>
+    </div>
   }
 
   let content: ReactNode
@@ -545,8 +711,8 @@ export default function App() {
             </label>)}
           </div>
         </fieldset>}
-        {registeringBusiness ? businessCredentials ? <div className="space-y-3"><p className="text-muted">Já existe uma barbearia cadastrada nesta sessão.</p><Button kind="secondary" onClick={() => openBusinessLogin('login')}>Acessar como barbearia</Button></div> : <div className="space-y-4">
-          <PhotoPicker label="Foto da barbearia (opcional)" shape="wide" empty="scissors" value={businessPhoto} onChange={setBusinessPhoto} />
+        {registeringBusiness ? businessCredentials ? <div className="space-y-3"><p className="text-muted">{systemMode === 'exclusive' ? 'Este app é exclusivo de uma barbearia, que já está cadastrada.' : 'Já existe uma barbearia cadastrada nesta sessão.'}</p><Button kind="secondary" onClick={() => openBusinessLogin('login')}>Acessar como barbearia</Button></div> : <div className="space-y-4">
+          <PhotoGalleryEditor photos={businessPhotos} onChange={setBusinessPhotos} />
           <BusinessFields />
           <div className="space-y-4 rounded-[20px] border border-line p-4">
             <p className="font-semibold-weight">Dados de acesso ao painel</p>
@@ -576,12 +742,58 @@ export default function App() {
           <div className="mt-auto space-y-2 pt-4">
             <div className="flex flex-wrap items-center justify-center gap-1.5 text-xs"><span className="text-muted">Novo por aqui?</span><button type="button" className="min-h-11 font-semibold font-semibold-weight text-pine hover:underline" onClick={() => { setSignupRole('client'); go('signup') }}>Criar conta</button></div>
             <Button kind="secondary" icon="scissors" onClick={() => openBusinessLogin('login')}>Acessar como barbearia</Button>
+            <button type="button" onClick={() => go('devLogin')} className="min-h-11 w-full text-[11px] text-muted hover:underline">Acesso da equipe de desenvolvimento</button>
           </div>
         </>}
       </form>
     </div>
+  } else if (page === 'devLogin' || page === 'dev') {
+    if (page === 'dev' && devSignedIn) {
+      const registered = shops.filter(item => item.open !== undefined)
+      content = <div className="pt-3"><Header title="Painel dev" back={() => go('login')} action={<span className="rounded-full bg-line/60 px-2.5 py-1 font-semibold font-semibold-weight text-[10px] tracking-wide text-muted">DEV</span>} />
+        <section className={`${column} space-y-5 pb-10 pt-3`}>
+          <div className="space-y-2"><h1 className={heading}>Como o sistema vai funcionar?</h1><p className="text-muted">Escolha o modo de operação do app para todos os clientes e barbearias.</p></div>
+          <fieldset className="space-y-3">
+            <legend className="sr-only">Modo do sistema</legend>
+            {systemModes.map(option => <label key={option.id} className={`relative flex cursor-pointer items-start gap-3 rounded-[20px] border p-4 focus-within:outline-2 focus-within:outline-offset-2 ${systemMode === option.id ? 'border-pine bg-mint' : 'border-line bg-white'}`}>
+              <input type="radio" name="system-mode" value={option.id} checked={systemMode === option.id} onChange={() => setConfig(previous => ({ ...previous, mode: option.id }))} className="sr-only" />
+              <span className="min-w-0 flex-1"><span className="block font-semibold font-semibold-weight">{option.title}</span><span className="mt-0.5 block text-xs text-muted">{option.text}</span></span>
+              {systemMode === option.id ? <Icon name="selected" /> : <span className="size-[21px] shrink-0 rounded-full border-2 border-line" />}
+            </label>)}
+          </fieldset>
+          {systemMode === 'exclusive' && <div className={`${card} space-y-2 p-4`}>
+            <label htmlFor="exclusive-shop" className="block font-semibold font-semibold-weight">Barbearia do app exclusivo</label>
+            <select id="exclusive-shop" value={config.exclusiveShopId ?? ''} onChange={event => setConfig(previous => ({ ...previous, exclusiveShopId: event.target.value === '' ? null : Number(event.target.value) }))} className="h-12 w-full rounded-[14px] border border-line bg-white px-3 text-sm">
+              <option value="">Automático (a barbearia cadastrada)</option>
+              {shops.map(item => <option key={item.id} value={item.id}>{item.name}{item.open === undefined ? ' (demonstração)' : ''}</option>)}
+            </select>
+            <p className="text-xs text-muted">{exclusiveShop ? `Os clientes abrem direto em: ${exclusiveShop.name}.` : 'Nenhuma barbearia cadastrada ainda. Os clientes verão o aviso "App em configuração".'}</p>
+          </div>}
+          <div className={`${card} space-y-1 p-4 text-sm`}>
+            <p className="font-semibold font-semibold-weight">Resumo</p>
+            <p className="text-muted">Modo atual: {systemModes.find(option => option.id === systemMode)?.title}</p>
+            <p className="text-muted">Barbearias cadastradas: {registered.length}</p>
+            <p className="text-muted">Barbearias visíveis para o cliente: {catalog.length}</p>
+          </div>
+          <p className="rounded-[14px] bg-mint p-4 text-xs text-pine">Esta configuração fica salva neste navegador. Para valer para todos os usuários do app, ela precisa ficar em um servidor, o que é a próxima etapa do projeto.</p>
+          <Button icon="arrow" onClick={() => go('welcome')}>Abrir o app como cliente</Button>
+          <button type="button" onClick={() => { setDevSignedIn(false); go('login') }} className="min-h-11 w-full font-semibold font-semibold-weight">Sair do acesso dev</button>
+        </section>
+      </div>
+    } else {
+      content = <div className="flex min-h-dvh flex-col pt-3"><Header title="Acesso dev" back={() => go('login')} />
+        <form className={`${column} flex flex-1 flex-col gap-6 pb-6 pt-3`} onSubmit={submitDev}>
+          <div className="space-y-3"><h1 className={heading}>Área da equipe de desenvolvimento.</h1><p className="text-muted">Informe o código de acesso para escolher como o sistema funciona.</p></div>
+          <Field name="dev-code" label="Código de acesso" placeholder="Digite o código" icon="eye" type="password" autoComplete="off" expanded />
+          {message && <p role="alert" className="text-[#982a32]">{message}</p>}
+          <div className="mt-auto space-y-3 pt-6"><Button type="submit">Entrar</Button><p className="text-center text-[11px] text-muted">Este código é uma trava da prévia, não substitui um login com servidor.</p></div>
+        </form>
+      </div>
+    }
+  } else if (page === 'home' && systemMode === 'exclusive') {
+    content = exclusiveShop ? renderShop(true) : <div className="mx-auto w-full max-w-[1000px] px-6 pb-10 pt-3"><header className="flex min-h-[68px] items-center"><Brand /></header><div className={`${card} mt-4 space-y-2 p-5`}><h1 className={heading}>App em configuração</h1><p className="text-muted">A barbearia ainda não terminou de configurar o app. Volte em breve.</p></div></div>
   } else if (page === 'home') {
-    const visible = filter === 'saved' ? shops.filter(item => favorites.includes(item.id)) : filter === 'wait' ? [...shops].sort((a, b) => estimate(a.id) - estimate(b.id)) : shops
+    const visible = filter === 'saved' ? catalog.filter(item => favorites.includes(item.id)) : filter === 'wait' ? [...catalog].sort((a, b) => estimate(a.id) - estimate(b.id)) : catalog
     content = <div className="mx-auto w-full max-w-[1000px] px-6 pb-10 pt-3">
       <header className="flex min-h-[68px] flex-wrap items-center justify-between gap-x-3 gap-y-1">
         <div className="flex flex-wrap items-center gap-x-3"><Brand /><button className="min-h-11 font-medium font-medium-weight text-xs text-pine hover:underline" onClick={() => setModal('location')}>Vila Mariana <span className="[font-family:'Poppins:Medium','Noto_Sans_Math:Regular','Noto_Sans_Symbols2:Regular','Noto_Sans_Symbols:Medium','Noto_Sans:Medium',sans-serif]">⌄</span></button></div>
@@ -609,38 +821,14 @@ export default function App() {
             </div>
           </div>
         </article>)}
-        {!visible.length && <p className={`${card} p-5 text-muted`}>Nenhuma barbearia salva. Toque em “Salvar” na página de uma barbearia para encontrá-la aqui.</p>}
+        {!visible.length && <p className={`${card} p-5 text-muted`}>{filter === 'saved' ? 'Nenhuma barbearia salva. Toque em “Salvar” na página de uma barbearia para encontrá-la aqui.' : 'Ainda não há barbearias cadastradas por aqui. Volte em breve.'}</p>}
       </div>
     </div>
   } else if (page === 'shop') {
-    const saved = favorites.includes(shopId)
-    content = <div className="pt-3">
-      <Header title="A barbearia" back={() => go('home')} action={<button aria-pressed={saved} onClick={() => setFavorites(previous => saved ? previous.filter(id => id !== shopId) : [...previous, shopId])} className="min-h-11 font-medium font-medium-weight text-xs text-pine hover:underline">{saved ? '♥ Salva' : '♡ Salvar'}</button>} />
-      <div className={`${column} space-y-5 pb-8 pt-3`}>
-        <div className="relative flex overflow-hidden rounded-[20px] pl-3"><Photo key={shop.image} file={shop.image} label={`Interior da ${shop.name}`} className="absolute inset-0 h-full w-full" /><OpenBadge open={shop.open} /><span aria-hidden="true" className="h-[157px] sm:h-[205px]" /></div>
-        <div className="space-y-1.5 break-words"><h1 className="font-bold font-bold-weight text-[25px] leading-tight tracking-[-0.5px]">{shop.name}</h1>{shop.score ? <p className="flex items-center gap-1.5 text-[11px] text-muted"><Icon name="detailStar" />{shop.score} ({shop.reviews} avaliações) &nbsp;•&nbsp; a {shop.distance} de você</p> : <p className="text-muted">{shop.area} · Barbearia da demonstração</p>}</div>
-        <div className={`${card} px-4 py-2 text-xs text-muted`}>
-          {shop.open !== undefined ? <div className="flex min-h-11 items-center gap-2.5 break-words text-sm"><Icon name="pin" /><span className="min-w-0">{shop.address} · {shop.area}</span></div> : <><a className="flex min-h-11 items-center gap-2.5 hover:underline" href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${shop.address}, ${shop.area}, São Paulo`)}`} target="_blank" rel="noreferrer">
-            <Icon name="pin" /><span className="flex-1"><span className="block font-medium font-medium-weight text-[11px] text-ink">{shop.address}</span><span className="text-[10px]">{shop.area}, São Paulo</span></span><Icon name="external" />
-          </a>
-          <div className="flex min-h-8 items-center gap-2.5"><Icon name="detailClock" /><span className="flex-1">Seg a sáb</span><span className="font-semibold font-semibold-weight text-ink">09:00 às 19:00</span></div>
-          <a className="flex min-h-11 items-center gap-2.5 hover:underline" href={`tel:+55${shop.phone.replace(/\D/g, '')}`}><Icon name="detailPhone" /><span className="flex-1">Telefone</span><span className="font-semibold font-semibold-weight text-ink">{shop.phone}</span></a></>}
-          {shop.open !== undefined && <p className="flex min-h-11 items-center gap-2.5 text-sm"><Icon name="detailPhone" />{shop.phone}</p>}
-        </div>
-        <div className="space-y-3">
-          <div className="flex items-center justify-between gap-2"><h2 className="font-semibold font-semibold-weight text-base">Barbeiros disponíveis</h2><p className="shrink-0 text-sm text-pine">{shopBarbers.length} agora</p></div>
-          {shopBarbers.length ? <div className="grid gap-2.5 min-[390px]:grid-cols-2">{shopBarbers.map(item => <div key={item.index} className="flex items-center gap-2 rounded-[14px] bg-white p-2.5">
-            {item.image ? <Photo file={item.image} label={item.name} className="size-[34px] shrink-0 rounded-full" /> : <span className="grid size-[34px] shrink-0 place-items-center rounded-full bg-mint"><Icon name="person" /></span>}
-            <div className="min-w-0 break-words"><p className={`font-semibold-weight ${item.image ? 'text-[10px]' : 'text-sm'}`}>{item.name}</p><p className={`text-pine ${item.image ? 'text-[9px]' : 'text-sm'}`}>Disponível</p></div>
-          </div>)}</div> : <p className="rounded-[14px] bg-white p-4 text-muted">Nenhum profissional está listado como disponível.</p>}
-        </div>
-        <div className="flex items-center justify-between gap-3 rounded-[20px] bg-mint p-4 text-[11px] text-pine"><div>Tempo médio da fila<p className="mt-1 font-bold font-bold-weight text-[25px] text-ink">{estimate(shopId)} minutos</p></div><div className="flex flex-col items-end gap-1.5 text-right"><Icon name="people" />{peopleLabel(peopleAhead(shopId))} na fila</div></div>
-        {shop.open === false ? <p className={`${card} p-4 text-muted`}>A barbearia não está recebendo novos clientes na fila.</p> : shop.open !== undefined && tickets.filter(row => row.shopId === shop.id && openTicket(row)).length >= settings.maxQueue ? <p className={`${card} p-4 text-muted`}>A fila está cheia no momento. Tente novamente em alguns minutos.</p> : <Button onClick={() => { if (active) { go('queues'); setMessage('Você já tem um atendimento ativo.') } else { go('service') } }}>Entrar na fila</Button>}
-      </div>
-    </div>
+    content = renderShop(false)
   } else if (page === 'service') {
     content = <div className="flex min-h-dvh flex-col pt-3">
-      <Header title="Seu atendimento" back={() => go('shop')} />
+      <Header title="Seu atendimento" back={() => go(shopPage)} />
       <div className={`${column} flex flex-1 flex-col gap-6 pb-6 pt-3`}>
         <Steps step={1} />
         <div className="space-y-2"><h1 className={heading}>Qual serviço você quer?</h1><p className="break-words text-muted">{shop.name} · Escolha o que você precisa hoje.</p></div>
@@ -787,7 +975,7 @@ export default function App() {
         </li>)}</ol> : <p className={`${card} p-5 text-muted`}>{lineFilter === 'confirmed' ? 'Ninguém confirmou presença ainda.' : 'Ainda não há clientes aguardando.'}</p>}
         {serving && <p className="rounded-xl bg-mint p-3 text-xs text-pine">Há um atendimento em andamento. Conclua-o no Painel para chamar o próximo.</p>}
         <p className="text-center text-[11px] text-muted">Ordem de chegada • Primeiro barbeiro disponível</p>
-        <div className="space-y-3 border-t border-dashed border-line pt-4">
+        {isQa && <div className="space-y-3 border-t border-dashed border-line pt-4">
           <p className="text-center text-[10px] text-muted">Somente na demonstração</p>
           <Button kind="secondary" icon="person" disabled={!business.open} onClick={() => {
             const index = businessTickets.filter(ticket => ticket.customer).length
@@ -797,7 +985,7 @@ export default function App() {
             setMessage(`${customer} entrou na fila de teste.`)
           }}>Adicionar cliente de teste</Button>
           {!business.open && <p className="text-center text-xs text-muted">Reabra a fila em Ajustes para receber novos clientes.</p>}
-        </div>
+        </div>}
       </div>
     } else if (businessTab === 'team') {
       content = <div className={`${column} space-y-5 pb-8`}>
@@ -877,13 +1065,13 @@ export default function App() {
         <form className={`${card} space-y-4 p-5 [&_div.grid]:grid-cols-1`} onSubmit={event => {
           event.preventDefault()
           const details = businessDetails(new FormData(event.currentTarget))
-          if (!details) { setMessage('Confira o nome, o endereço, o bairro e o telefone com DDD.'); window.scrollTo(0, 0); return }
+          if (!details) { setMessage('Confira o nome, o endereço, o bairro, o telefone com DDD e o Instagram.'); window.scrollTo(0, 0); return }
           setShops(previous => previous.map(item => item.id === business.id ? { ...item, ...details } : item))
           setMessage('Dados da barbearia atualizados.')
           window.scrollTo(0, 0)
         }}>
           <h2 className="font-semibold font-semibold-weight">Dados da barbearia</h2>
-          <PhotoPicker label="Foto da barbearia" shape="wide" empty="scissors" value={business.image} onChange={image => setShops(previous => previous.map(item => item.id === business.id ? { ...item, image } : item))} />
+          <PhotoGalleryEditor photos={shopPhotos(business)} onChange={photos => setShops(previous => previous.map(item => item.id === business.id ? { ...item, photos, image: photos[0] ?? '' } : item))} />
           <BusinessFields shop={business} />
           <Button type="submit">Salvar dados</Button>
         </form>
@@ -922,7 +1110,7 @@ export default function App() {
             <Button icon="bell" onClick={() => changeBusinessTicket(nextCustomer, 'called')}>Chamar Próximo</Button>
           </> : <>
             <p className="font-bold font-bold-weight text-xl">Ninguém na fila</p>
-            <p className="text-xs text-white/70">Quando alguém entrar, aparece aqui. Para testar, adicione um cliente na aba Fila.</p>
+            <p className="text-xs text-white/70">Quando alguém entrar, aparece aqui.{isQa ? ' Para testar, adicione um cliente na aba Fila.' : ''}</p>
           </>}
         </section>}
         <section className={`${card} space-y-3 p-4`}>
@@ -1036,7 +1224,7 @@ export default function App() {
           <Note icon="bell" title={ticket.arriving ? 'Você avisou que está a caminho.' : ahead <= 3 ? 'Sua vez está chegando.' : 'Seu lugar está guardado.'}>{ticket.arriving ? 'A equipe já sabe que você está vindo.' : 'Avisamos você quando estiver chegando a sua vez.'}</Note>
           <Button kind="secondary" onClick={() => sharePosition(ticket)}>Compartilhar posição</Button>
           <button type="button" onClick={() => setModal('cancel')} className="min-h-11 w-full font-semibold font-semibold-weight text-[#982a32]">Sair da fila</button>
-          {(ticketShop.open === undefined || ticket.shopId === businessId) && <div className="space-y-3 border-t border-dashed border-line pt-4"><p className="text-center text-[10px] text-muted">Somente na demonstração</p>
+          {isQa && (ticketShop.open === undefined || ticket.shopId === businessId) && <div className="space-y-3 border-t border-dashed border-line pt-4"><p className="text-center text-[10px] text-muted">Somente na demonstração</p>
           {ticketShop.open === undefined && <Button kind="secondary" icon="arrow" onClick={() => {
               const remaining = Math.max(0, counts[ticket.shopId] - 1)
               setCounts(previous => previous.map((count, index) => index === ticket.shopId ? Math.max(0, count - 1) : count))
@@ -1081,7 +1269,7 @@ export default function App() {
         <p className="rounded-full bg-mint px-3 py-1 font-semibold font-semibold-weight text-[11px] text-pine">Seu tempo, do seu jeito</p>
       </div>
       <ul className={`${card} divide-y divide-line overflow-hidden`}>
-        {menu.map(item => <li key={item.title}><button type="button" onClick={item.action} className="flex min-h-[64px] w-full items-center gap-3 p-4 text-left hover:bg-canvas">
+        {menu.filter(item => systemMode !== 'exclusive' || !item.title.startsWith('Barbearias salvas')).map(item => <li key={item.title}><button type="button" onClick={item.action} className="flex min-h-[64px] w-full items-center gap-3 p-4 text-left hover:bg-canvas">
           <span className="grid size-9 shrink-0 place-items-center rounded-[10px] bg-mint">{item.icon === 'shield' || item.icon === 'help' ? <Glyph kind={item.icon} /> : <Icon name={item.icon} />}</span>
           <span className="min-w-0 flex-1"><span className="block break-words font-semibold font-semibold-weight">{item.title}</span><span className="block break-words text-[11px] text-muted">{item.detail}</span></span>
           {item.badge && <span className="grid min-w-5 place-items-center rounded-full bg-mint px-1.5 font-semibold font-semibold-weight text-[11px] text-pine">{item.badge}</span>}
@@ -1123,6 +1311,7 @@ export default function App() {
     { id: 'team', label: 'Barbeiros', icon: 'scissors' }, { id: 'settings', label: 'Ajustes', glyph: 'sliders' },
   ]
   return <div className={`flex min-h-dvh w-full flex-col ${page === 'welcome' || page === 'tour' ? 'bg-white' : 'bg-canvas'}`}>
+    {isQa && <p role="note" className="bg-ink px-3 py-1.5 text-center text-[10px] text-white">Ambiente de testes (QA) • dados fictícios</p>}
     <main ref={main} tabIndex={-1} className="flex-1 outline-none">{content}</main>
     {onTab && <nav aria-label="Navegação principal" className="sticky bottom-0 border-t border-line bg-white pb-[env(safe-area-inset-bottom)]">
       <div className="mx-auto grid w-full max-w-[550px] grid-cols-4">
@@ -1144,7 +1333,7 @@ export default function App() {
       {modal === 'recover' && <div className="space-y-4"><p className="text-muted">O acesso é simulado; nenhum código é enviado. Você pode voltar e usar um telefone fictício com qualquer senha para entrar.</p><Button onClick={close}>Voltar ao acesso</Button></div>}
       {modal === 'cancel' && <div className="space-y-3"><p className="text-muted">Você perderá sua posição. Se entrar novamente, irá para o fim da fila.</p><Button kind="secondary" onClick={close}>Continuar na fila</Button><Button kind="danger" onClick={() => { if (active) { updateTicket(active, 'cancelled'); notify('Você saiu da fila.'); setMessage('Você saiu da fila.') } close() }}>Confirmar saída</Button></div>}
       {modal === 'businessCancel' && <div className="space-y-3"><p className="text-muted">O atendimento será removido da fila e registrado no histórico como cancelado.</p><Button kind="secondary" onClick={close}>Manter atendimento</Button><Button kind="danger" onClick={() => { if (serving) changeBusinessTicket(serving, 'cancelled'); close() }}>Confirmar cancelamento</Button></div>}
-      {modal === 'logout' && <div className="space-y-3"><p className="text-muted">O histórico, os favoritos, a fila ativa e a barbearia cadastrada nesta sessão serão apagados.</p><Button kind="secondary" onClick={close}>Continuar na demonstração</Button><Button kind="danger" onClick={() => { setTickets([]); setShops(initialShops); setShopId(0); setBusinessId(null); setBusinessCredentials(null); setBusinessSignedIn(false); setTeam([]); setEditingBarber(null); setBusinessTab('dashboard'); setAvatar(''); setBusinessPhoto(''); setBarberImage(''); setSettings(defaultSettings); setEditingHours(false); setLineFilter('all'); setCounts(initialShops.map(item => item.count)); setAlerts([]); setUnread(false); setFavorites([]); setFilter('near'); setName('João'); close(); go('login') }}>Confirmar saída</Button></div>}
+      {modal === 'logout' && <div className="space-y-3"><p className="text-muted">{isQa ? 'O histórico, os favoritos, a fila ativa e a barbearia cadastrada nesta sessão serão apagados.' : 'O histórico, os favoritos e a fila ativa desta sessão serão apagados.'}</p><Button kind="secondary" onClick={close}>Continuar na demonstração</Button><Button kind="danger" onClick={() => { setTickets([]); setBusinessSignedIn(false); setEditingBarber(null); setBusinessTab('dashboard'); setAvatar(''); setBarberImage(''); setEditingHours(false); setLineFilter('all'); if (isQa) { setShops(initialShops); setShopId(0); setBusinessId(null); setBusinessCredentials(null); setTeam([]); setSettings(defaultSettings); setBusinessPhotos([]); setCounts(initialShops.map(item => item.count)) } setAlerts([]); setUnread(false); setFavorites([]); setFilter('near'); setName('João'); close(); go('login') }}>Confirmar saída</Button></div>}
       {modal === 'rate' && <div className="space-y-4"><p className="text-muted">Como foi seu atendimento?</p><div className="flex justify-center gap-1" role="radiogroup" aria-label="Nota">{[1, 2, 3, 4, 5].map(n => <button key={n} type="button" role="radio" aria-checked={stars === n} aria-label={`${n} de 5`} onClick={() => setStars(n)} className={`grid size-12 place-items-center rounded-xl text-3xl ${n <= stars ? 'text-[#f5b301]' : 'text-line'}`}>★</button>)}</div><Button disabled={!stars} onClick={sendRating}>Enviar avaliação</Button></div>}
       {modal === 'security' && <div className="space-y-4"><p className="text-muted">Esta é uma demonstração: os dados ficam apenas na memória do navegador e somem ao recarregar a página. Nada é enviado para um servidor.</p><Button onClick={close}>Entendi</Button></div>}
       {modal === 'help' && <div className="space-y-4"><ol className="list-decimal space-y-1 pl-5 text-muted"><li>Escolha uma barbearia e o serviço.</li><li>Entre na fila e acompanhe sua posição.</li><li>Avise quando estiver a caminho e confirme sua chegada.</li></ol><p className="text-muted">Dúvidas sobre um atendimento? Ligue para a barbearia pelo telefone da tela de detalhes.</p><Button onClick={close}>Fechar</Button></div>}

@@ -2,28 +2,42 @@
 
 Protótipo de aplicativo de **fila virtual para barbearias**. O cliente entra na fila pelo celular e acompanha a sua vez de onde estiver, sem precisar esperar dentro da barbearia. A barbearia gerencia a fila e a equipe em um painel próprio.
 
-> Projeto em fase de protótipo: os dados ficam apenas na memória do navegador e não há back-end. Ao recarregar a página, tudo volta ao estado inicial.
+> Projeto em fase de protótipo: os dados (barbearias, fotos, filas) ficam apenas na memória do navegador e não há back-end. Ao recarregar a página, eles somem. Só a escolha do modo do sistema fica salva no navegador.
+
+## Modos de funcionamento
+
+Quem define como o sistema funciona é o **usuário dev**, pelo painel dev (login > "Acesso da equipe de desenvolvimento").
+
+| Modo | Para quem | O que acontece |
+| --- | --- | --- |
+| **QA (testes)** | Equipe, em testes | Barbearias de demonstração, ferramentas para simular a fila e faixa "Ambiente de testes" |
+| **Marketplace** | Vários clientes e várias barbearias | O cliente escolhe a barbearia numa lista. Só aparecem barbearias cadastradas |
+| **App exclusivo** | Vários clientes e uma barbearia | O cliente já abre direto na barbearia, sem lista, favoritos ou filtros |
+
+> Nesta versão, a escolha do modo fica salva no navegador do dev. Para valer para todos os usuários, ela precisa ficar em um servidor (próxima etapa).
 
 ## Funcionalidades
 
 **Para o cliente**
 
-- Apresentação do app com telas de boas-vindas
-- Login e cadastro
-- Lista de barbearias com distância, avaliação e tempo estimado de espera
-- Filtros, favoritos e escolha de localização
-- Escolha do serviço (corte, barba ou corte + barba) e do barbeiro
-- Entrada na fila com posição e estimativa de tempo
-- Notificações quando a vez estiver próxima
-- Histórico de atendimentos e perfil editável
+- Apresentação do app, login e cadastro com foto de perfil
+- Lista de barbearias (marketplace) ou página direta da barbearia (app exclusivo)
+- Galeria de fotos, sobre, comodidades, Instagram, horário e barbeiros disponíveis
+- Escolha do serviço e do barbeiro, entrada na fila e acompanhamento da posição
+- Avisos de "você está a caminho" e "É sua vez", confirmação de chegada
+- Histórico de atendimentos com avaliação, perfil editável
 
 **Para a barbearia**
 
-- Login e cadastro de estabelecimento
-- Painel da fila: chamar, atender, concluir e cancelar clientes
-- Cadastro e gerenciamento de barbeiros
-- Histórico de atendimentos
-- Configurações
+- Cadastro com até **10 fotos** (a primeira é a capa), descrição, comodidades e Instagram
+- Painel com resumo do dia e **Chamar Próximo**
+- Fila de clientes com filtros, Chamar, Pular e Remover
+- Equipe de barbeiros com foto, Pausar e Reativar
+- Ajustes: tempo médio, limite da fila, horário de funcionamento, notificações e dados da barbearia
+
+**Para o dev**
+
+- Painel para escolher o modo do sistema e a barbearia do app exclusivo
 
 ## Tecnologias
 
@@ -49,6 +63,15 @@ npm run dev
 ```
 
 Depois, abra `http://localhost:8443` no navegador.
+
+### Acesso dev e variáveis de ambiente
+
+Copie `.env.example` para `.env` e ajuste:
+
+- `VITE_DEV_ACCESS_CODE`: código do acesso dev. Em `npm run dev`, o padrão é `tanafila-dev`.
+- `VITE_APP_MODE`: modo inicial (`qa`, `marketplace` ou `exclusive`).
+
+O código do acesso dev vai junto com o código publicado e pode ser visto por quem inspecionar o site. Ele é uma trava da prévia, não substitui login com servidor.
 
 Se a porta 8443 estiver ocupada, rode com outra porta:
 
@@ -87,8 +110,8 @@ TaNaFila/
 
 ## Próximos passos
 
-- Back-end com banco de dados para guardar filas e usuários
-- Autenticação real
+- Back-end com banco de dados para guardar barbearias, fotos, filas e usuários
+- Perfis de acesso reais (cliente, barbearia e dev) e modo do sistema gravado no servidor
 - Atualização da fila em tempo real
 - Notificações push
 
