@@ -15,21 +15,29 @@ const icons = {
   coffee: '1a8f524d46d32163.svg', storyList: '0aac643de262443b.svg', ring: 'cdc6f874acedbdf4.svg',
 }
 type IconName = keyof typeof icons
-type Page = 'welcome' | 'tour' | 'login' | 'signup' | 'shop' | 'service' | 'barber' | 'confirm' | 'businessLogin' | 'business' | 'barberForm' | 'editProfile' | 'history' | 'devLogin' | 'dev' | Tab
+type Page = 'welcome' | 'tour' | 'login' | 'signup' | 'shop' | 'service' | 'barber' | 'confirm' | 'businessLogin' | 'business' | 'barberForm' | 'editProfile' | 'history' | 'devLogin' | 'dev' | 'barberLogin' | 'barberArea' | Tab
 type Tab = 'home' | 'queues' | 'notifications' | 'profile'
 type ModalName = 'filter' | 'location' | 'recover' | 'cancel' | 'businessCancel' | 'logout' | 'rate' | 'security' | 'help'
 type Status = 'waiting' | 'called' | 'serving' | 'done' | 'cancelled'
 type Ticket = { id: number; shopId: number; barber: number | null; status: Status; time: number; service: string; customer?: string; arriving?: boolean; rating?: number }
 type Alert = { message: string; time: number }
 type BusinessTab = 'dashboard' | 'line' | 'team' | 'history' | 'settings'
-type TeamMember = { name: string; description: string; available: boolean; image?: string }
+type TeamMember = {
+  name: string; description: string; available: boolean; image?: string
+  email?: string; salt?: string; digest?: string
+  lunch?: { start: string; end: string }; lunchLocked?: boolean; owner?: boolean
+}
+const minutesOf = (time: string) => { const [hours, minutes] = time.split(':').map(Number); return hours * 60 + minutes }
+const onLunch = (member: TeamMember | undefined, at: number) => {
+  if (!member?.lunch) return false
+  const date = new Date(at)
+  const now = date.getHours() * 60 + date.getMinutes()
+  return now >= minutesOf(member.lunch.start) && now < minutesOf(member.lunch.end)
+}
 type Hours = { label: string; open: string; close: string; closed: boolean }
 type BusinessSettings = { avgMinutes: number; maxQueue: number; autoNotify: boolean; hours: Hours[] }
-const defaultSettings: BusinessSettings = { avgMinutes: 25, maxQueue: 20, autoNotify: true, hours: [
-  { label: 'Segunda a sexta', open: '09:00', close: '19:00', closed: false },
-  { label: 'Sábado', open: '09:00', close: '19:00', closed: false },
-  { label: 'Domingo', open: '09:00', close: '19:00', closed: true },
-] }
+const weekDays = ['Segunda-feira', 'Terça-feira', 'Quarta-feira', 'Quinta-feira', 'Sexta-feira', 'Sábado', 'Domingo']
+const defaultSettings: BusinessSettings = { avgMinutes: 25, maxQueue: 20, autoNotify: true, hours: weekDays.map((label, index) => ({ label, open: '09:00', close: '19:00', closed: index === 6 })) }
 type BusinessCredentials = { email: string; salt: string; digest: string }
 type Shop = { id: number; name: string; image: string; distance: string; score: string; reviews: number; wait: number; count: number; address: string; phone: string; area: string; open?: boolean; photos?: string[]; about?: string; instagram?: string; amenities?: string[] }
 
@@ -371,6 +379,11 @@ export default function App() {
   const [authPending, setAuthPending] = useState(false)
   const [team, setTeam] = useState<TeamMember[]>([])
   const [editingBarber, setEditingBarber] = useState<number | null>(null)
+  const [barberSession, setBarberSession] = useState<number | null>(null)
+  const [barberTab, setBarberTab] = useState<'queue' | 'lunch'>('queue')
+  const [cancelTicketId, setCancelTicketId] = useState<number | null>(null)
+  const [ownerForm, setOwnerForm] = useState(false)
+  const [clock, setClock] = useState(() => Date.now())
   const [service, setService] = useState(0)
   const [selectedShopId, setShopId] = useState(0)
   const [config, setConfig] = useState(loadConfig)
@@ -408,12 +421,12 @@ export default function App() {
   const business = businessId === null ? undefined : shops[businessId]
   const shopBarbers = shop.open === undefined
     ? barbers.map((member, index) => ({ ...member, index, available: true }))
-    : team.map((member, index) => ({ ...member, index, image: member.image ?? '' })).filter(member => member.available && shop.open)
+    : team.map((member, index) => ({ ...member, index, image: member.image ?? '' })).filter(member => member.available && !onLunch(member, clock) && shop.open)
   const barberName = (ticket: Ticket) => ticket.barber === null ? 'Primeiro disponível' : (shops[ticket.shopId].open === undefined ? barbers[ticket.barber]?.name : team[ticket.barber]?.name) ?? 'Primeiro disponível'
   const active = tickets.find(ticket => !ticket.customer && openTicket(ticket))
   const businessTickets = tickets.filter(ticket => ticket.shopId === businessId)
   const businessLine = businessTickets.filter(openTicket).reverse()
-  const serving = businessLine.find(ticket => ticket.status === 'serving' || ticket.status === 'called')
+  const activeTickets = businessLine.filter(ticket => ticket.status === 'serving' || ticket.status === 'called')
   const nextCustomer = businessLine.find(ticket => ticket.status === 'waiting')
   const peopleAhead = (id: number, ticket?: Ticket) => shops[id].open === undefined ? counts[id] : tickets.filter(row => row.shopId === id && openTicket(row) && (!ticket || row.id < ticket.id)).length
   const estimate = (id: number, preference: number | null = null, ticket?: Ticket) => {
@@ -436,6 +449,11 @@ export default function App() {
     setAlerts(previous => [{ message: text, time: Date.now() }, ...previous])
     if (page !== 'notifications') setUnread(true)
   }
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setClock(Date.now()), 30000)
+    return () => window.clearInterval(timer)
+  }, [])
 
   useEffect(() => {
     try { localStorage.setItem(configKey, JSON.stringify(config)) } catch {
@@ -530,16 +548,38 @@ export default function App() {
     if (!ticket.customer && settings.autoNotify) notify(`A ${shops[ticket.shopId].name} moveu você para o fim da fila.`)
   }
 
+  const busyBarber = (index: number) => businessTickets.some(row => row.barber === index && (row.status === 'called' || row.status === 'serving'))
+  const freeBarber = () => team.findIndex((member, index) => member.available && !onLunch(member, clock) && !busyBarber(index))
+
+  function callBlockReason(ticket: Ticket, byBarber: number | null): string | null {
+    if (ticket.status !== 'waiting') return 'Este cliente já foi chamado.'
+    if (!team.length) return activeTickets.length ? 'Conclua o atendimento atual antes de chamar outro cliente.' : null
+    if (byBarber !== null && ticket.barber !== null && ticket.barber !== byBarber) return 'Este cliente escolheu outro barbeiro.'
+    const target = byBarber ?? ticket.barber ?? freeBarber()
+    const member = target < 0 ? undefined : team[target]
+    if (!member) return 'Nenhum barbeiro livre agora.'
+    const who = byBarber === null ? `${member.name}` : 'Você'
+    if (!member.available) return byBarber === null ? `${who} está pausado.` : 'Você está pausado pelo dono da barbearia.'
+    if (onLunch(member, clock)) return byBarber === null ? `${who} está em horário de almoço.` : 'Você está em horário de almoço.'
+    if (busyBarber(target)) return byBarber === null ? `${who} está em atendimento.` : 'Conclua o atendimento atual antes de chamar outro cliente.'
+    return null
+  }
+
+  function callTicket(ticket: Ticket, byBarber: number | null) {
+    const reason = callBlockReason(ticket, byBarber)
+    if (reason) { setMessage(reason); return }
+    const assigned = team.length ? byBarber ?? ticket.barber ?? freeBarber() : null
+    setTickets(previous => previous.map(row => row.id === ticket.id ? { ...row, status: 'called', barber: assigned } : row))
+    setMessage('Próximo cliente chamado.')
+    if (ticket.customer || !settings.autoNotify) return
+    const member = assigned === null ? undefined : team[assigned]
+    notify(`É sua vez na ${shops[ticket.shopId].name}! ${member ? `${member.name} está te esperando. ` : ''}Confirme sua chegada.`)
+  }
+
   function changeBusinessTicket(ticket: Ticket, status: Status) {
-    if (status === 'called' && ticket.barber === null) {
-      const assignedBarber = team.findIndex(member => member.available)
-      setTickets(previous => previous.map(row => row.id === ticket.id ? { ...row, status, barber: assignedBarber < 0 ? null : assignedBarber } : row))
-    } else {
-      updateTicket(ticket, status)
-    }
+    updateTicket(ticket, status)
     setMessage(status === 'called' ? 'Próximo cliente chamado.' : status === 'serving' ? 'Atendimento iniciado.' : status === 'done' ? 'Atendimento concluído.' : 'Atendimento removido da fila.')
     if (ticket.customer || !settings.autoNotify) return
-    if (status === 'called') notify(`É sua vez na ${shops[ticket.shopId].name}! Confirme sua chegada.`)
     if (status === 'serving') notify('Seu atendimento começou.')
     if (status === 'done') notify('Seu atendimento foi concluído.')
     if (status === 'cancelled') notify(`Seu atendimento na ${shops[ticket.shopId].name} foi cancelado pela barbearia.`)
@@ -565,6 +605,26 @@ export default function App() {
         setBusinessSignedIn(true)
         setBusinessTab('dashboard')
         go('business')
+      } catch {
+        if (form.isConnected) setMessage('Não foi possível validar o acesso nesta prévia. Tente novamente.')
+      } finally {
+        setAuthPending(false)
+      }
+      return
+    }
+    if (page === 'barberLogin') {
+      const email = readText(data, 'barber-email').toLowerCase()
+      const password = String(data.get('barber-password') ?? '')
+      const index = team.findIndex(member => member.email === email)
+      const member = index < 0 ? undefined : team[index]
+      setAuthPending(true)
+      try {
+        const digest = await demoPasswordDigest(password, member?.salt ?? 'sem-cadastro')
+        if (!form.isConnected) return
+        if (!member?.digest || digest !== member.digest) { setMessage('E-mail ou senha incorretos.'); return }
+        setBarberSession(index)
+        setBarberTab('queue')
+        go('barberArea')
       } catch {
         if (form.isConnected) setMessage('Não foi possível validar o acesso nesta prévia. Tente novamente.')
       } finally {
@@ -742,11 +802,120 @@ export default function App() {
           <div className="mt-auto space-y-2 pt-4">
             <div className="flex flex-wrap items-center justify-center gap-1.5 text-xs"><span className="text-muted">Novo por aqui?</span><button type="button" className="min-h-11 font-semibold font-semibold-weight text-pine hover:underline" onClick={() => { setSignupRole('client'); go('signup') }}>Criar conta</button></div>
             <Button kind="secondary" icon="scissors" onClick={() => openBusinessLogin('login')}>Acessar como barbearia</Button>
+            <Button kind="secondary" icon="person" onClick={() => go('barberLogin')}>Acessar como barbeiro</Button>
             <button type="button" onClick={() => go('devLogin')} className="min-h-11 w-full text-[11px] text-muted hover:underline">Acesso da equipe de desenvolvimento</button>
           </div>
         </>}
       </form>
     </div>
+  } else if (page === 'barberLogin' || page === 'barberArea') {
+    const me = barberSession === null ? undefined : team[barberSession]
+    if (page === 'barberArea' && me && barberSession !== null && business) {
+      const mine = businessLine.filter(ticket => (ticket.status === 'called' || ticket.status === 'serving') && ticket.barber === barberSession)
+      const forMe = businessLine.filter(ticket => ticket.status === 'waiting' && (ticket.barber === null || ticket.barber === barberSession))
+      const lunchNow = onLunch(me, clock)
+      const nextForMe = forMe[0]
+      const nextReason = nextForMe ? callBlockReason(nextForMe, barberSession) : null
+      const ticketName = (ticket: Ticket) => ticket.customer ?? name
+      const waitedLabel = (ticket: Ticket) => {
+        const minutes = Math.floor((Date.now() - ticket.time) / 60000)
+        return minutes < 1 ? 'Entrou agora há pouco' : `Aguardando há ${minutes} min`
+      }
+      const statusText = !me.available ? 'Pausado pelo dono' : lunchNow ? `Em almoço até ${me.lunch?.end}` : mine.length ? 'Em atendimento' : 'Disponível'
+      const top = (title: string) => <header className="flex items-center justify-between pt-6"><p className="font-semibold font-semibold-weight text-lg">{title}</p><span className="rounded-full bg-line/60 px-2.5 py-1 font-semibold font-semibold-weight text-[10px] tracking-wide text-muted">BARBEIRO</span></header>
+      const banner = message && <p role="status" className="rounded-xl bg-mint p-4 text-pine">{message}</p>
+      const intro = <div className="flex items-center gap-3">
+        <Photo file={me.image ?? ''} label={me.name} className="size-14 shrink-0 rounded-full" />
+        <div className="min-w-0 flex-1"><h1 className="break-words font-bold font-bold-weight text-xl leading-tight">Olá, {me.name}.</h1><p className="break-words text-[11px] text-muted">{business.name}</p></div>
+        <span className={`shrink-0 rounded-full px-2.5 py-1 font-semibold font-semibold-weight text-[11px] ${me.available && !lunchNow ? 'bg-mint text-pine' : 'bg-[#fff6d6] text-[#7a5a00]'}`}>{statusText}</span>
+      </div>
+      if (barberTab === 'lunch') {
+        content = <div className={`${column} space-y-5 pb-8`}>
+          {top('Almoço')}
+          {intro}
+          <div className="space-y-2"><h2 className={heading}>Seu horário de almoço.</h2><p className="text-muted">Durante o almoço você não recebe chamadas e não aparece para novos clientes.</p></div>
+          {banner}
+          {me.lunchLocked ? <section className={`${card} space-y-2 p-5`}>
+            <p className="font-semibold font-semibold-weight">{me.lunch ? `Almoço: ${me.lunch.start} às ${me.lunch.end}` : 'Nenhum horário de almoço definido'}</p>
+            <p className="rounded-xl bg-[#fff6d6] p-3 text-xs text-[#7a5a00]">O dono da barbearia bloqueou a alteração do horário de almoço. Fale com ele para mudar.</p>
+          </section> : <form key={`${me.lunch?.start}-${me.lunch?.end}`} className={`${card} space-y-4 p-5`} onSubmit={event => {
+            event.preventDefault()
+            if (me.lunchLocked) return
+            const data = new FormData(event.currentTarget)
+            const start = String(data.get('lunch-start') ?? '')
+            const end = String(data.get('lunch-end') ?? '')
+            if (!start || !end) { setMessage('Informe o início e o fim do almoço.'); return }
+            if (start >= end) { setMessage('O almoço precisa começar antes de terminar.'); return }
+            setTeam(previous => previous.map((item, index) => index === barberSession ? { ...item, lunch: { start, end } } : item))
+            setMessage('Horário de almoço salvo.')
+          }}>
+            <div className="grid grid-cols-2 gap-3">
+              <label className="space-y-1 text-xs text-muted">Início<input name="lunch-start" type="time" required defaultValue={me.lunch?.start} className="h-12 w-full rounded-[14px] border border-line bg-white px-3 text-sm text-ink" /></label>
+              <label className="space-y-1 text-xs text-muted">Fim<input name="lunch-end" type="time" required defaultValue={me.lunch?.end} className="h-12 w-full rounded-[14px] border border-line bg-white px-3 text-sm text-ink" /></label>
+            </div>
+            <Button type="submit" icon="check">Salvar horário</Button>
+            {me.lunch && <Button kind="secondary" onClick={() => { setTeam(previous => previous.map((item, index) => index === barberSession ? { ...item, lunch: undefined } : item)); setMessage('Horário de almoço removido.') }}>Remover horário</Button>}
+          </form>}
+          <button type="button" onClick={() => { setBarberSession(null); if (me.owner) setBusinessTab('dashboard'); go(me.owner ? 'business' : 'login') }} className="min-h-11 w-full font-semibold font-semibold-weight">{me.owner ? 'Voltar ao painel da barbearia' : 'Sair da área do barbeiro'}</button>
+        </div>
+      } else {
+        content = <div className={`${column} space-y-5 pb-8`}>
+          {top('Minha fila')}
+          {intro}
+          {banner}
+          {mine.map(ticket => <section key={ticket.id} className="space-y-3 rounded-[20px] bg-ink p-5 text-white">
+            <p className="text-[11px] text-white/70">{ticket.status === 'called' ? 'Cliente chamado' : 'Em atendimento'}</p>
+            <p className="break-words font-bold font-bold-weight text-2xl">{ticketName(ticket)}</p>
+            <p className="text-xs text-white/70">{ticket.service}</p>
+            {ticket.status === 'called' && <Button icon="check" onClick={() => changeBusinessTicket(ticket, 'serving')}>Iniciar atendimento</Button>}
+            {ticket.status === 'serving' && <Button icon="check" onClick={() => changeBusinessTicket(ticket, 'done')}>Concluir atendimento</Button>}
+            <button type="button" onClick={() => { setCancelTicketId(ticket.id); setModal('businessCancel') }} className="min-h-11 w-full font-semibold font-semibold-weight text-sm text-white/80">{ticket.status === 'called' ? 'Cliente não compareceu' : 'Cancelar atendimento'}</button>
+          </section>)}
+          <section className="space-y-3 rounded-[20px] bg-ink p-5 text-white">
+            <p className="text-[11px] text-white/70">Próximo para você</p>
+            {nextForMe ? <>
+              <p className="break-words font-bold font-bold-weight text-2xl">{ticketName(nextForMe)}</p>
+              <p className="text-xs text-white/70">{waitedLabel(nextForMe)} • {nextForMe.barber === null ? 'Primeiro barbeiro disponível' : 'Escolheu você'}{nextForMe.arriving ? ' • Presença confirmada' : ''}</p>
+              {nextReason ? <p className="rounded-xl bg-white/10 p-3 text-xs">{nextReason}</p> : <Button icon="bell" onClick={() => callTicket(nextForMe, barberSession)}>Chamar Próximo</Button>}
+            </> : <>
+              <p className="font-bold font-bold-weight text-xl">Ninguém esperando</p>
+              <p className="text-xs text-white/70">Quando alguém escolher você ou o primeiro disponível, aparece aqui.</p>
+            </>}
+          </section>
+          <section className="space-y-3">
+            <h2 className="font-semibold font-semibold-weight">Aguardando ({forMe.length})</h2>
+            {forMe.length ? <ol className="space-y-3">{forMe.map((ticket, index) => <li key={ticket.id} className={`${card} space-y-2.5 p-3.5`}>
+              <div className="flex items-center gap-3">
+                <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-mint font-semibold font-semibold-weight text-pine">{index + 1}</span>
+                <div className="min-w-0 flex-1"><p className="break-words font-semibold font-semibold-weight">{ticketName(ticket)}</p><p className="text-[11px] text-muted">{waitedLabel(ticket)}</p></div>
+                <span className={`shrink-0 rounded-full px-2.5 py-1 font-semibold font-semibold-weight text-[11px] ${ticket.barber === null ? 'bg-canvas text-muted' : 'bg-mint text-pine'}`}>{ticket.barber === null ? 'Primeiro disponível' : 'Escolheu você'}</span>
+              </div>
+              <button type="button" aria-label={`Chamar ${ticketName(ticket)}`} onClick={() => callTicket(ticket, barberSession)} className="min-h-10 w-full rounded-lg bg-green px-2 text-[11px] font-semibold font-semibold-weight text-ink">Chamar</button>
+            </li>)}</ol> : <p className={`${card} p-5 text-muted`}>Nenhum cliente aguardando por você agora.</p>}
+            <p className="text-center text-[11px] text-muted">Clientes que escolheram outro barbeiro aparecem só para ele.</p>
+          </section>
+          {me.owner && <Button kind="secondary" onClick={() => { setBarberSession(null); setBusinessTab('dashboard'); go('business') }}>Voltar ao painel da barbearia</Button>}
+        </div>
+      }
+    } else {
+      content = <div className="pt-3"><Header title="Acesso do barbeiro" back={() => go('login')} />
+        <form className={`${column} pt-4 pb-10`} onSubmit={handleAuth}>
+          <div className={`${card} space-y-5 p-5 sm:p-7`}>
+            <span className="grid size-[52px] place-items-center rounded-[14px] bg-mint"><Icon name="scissors" /></span>
+            <div className="space-y-2">
+              <p className="font-semibold-weight text-pine">Área do barbeiro</p>
+              <h1 className={heading}>Veja sua fila.</h1>
+              <p className="text-muted">Use o e-mail e a senha que o dono da barbearia cadastrou para você.</p>
+            </div>
+            <Field name="barber-email" label="E-mail" placeholder="barbeiro@exemplo.com" icon="mail" type="email" autoComplete="username" expanded />
+            <Field name="barber-password" label="Senha" placeholder="Digite sua senha" icon="eye" type="password" autoComplete="current-password" expanded />
+            {message && <p role="alert" className="rounded-xl bg-[#fff1f1] p-3 text-[#982a32]">{message}</p>}
+            <Button type="submit" disabled={authPending}>{authPending ? 'Validando…' : 'Entrar como barbeiro'}</Button>
+            <p className="text-muted">Acesso simulado, válido apenas nesta sessão. Use credenciais fictícias.</p>
+          </div>
+        </form>
+      </div>
+    }
   } else if (page === 'devLogin' || page === 'dev') {
     if (page === 'dev' && devSignedIn) {
       const registered = shops.filter(item => item.open !== undefined)
@@ -888,26 +1057,45 @@ export default function App() {
     </div>
   } else if (page === 'barberForm' && business && businessSignedIn) {
     const member = editingBarber === null ? undefined : team[editingBarber]
+    const asOwner = member ? !!member.owner : ownerForm
     content = <div className="pt-3">
       <Header title="Equipe de barbeiros" back={() => go('business')} />
       <div className={`${column} pb-10 pt-3`}>
-        <form className={`${card} space-y-5 p-5 sm:p-7`} onSubmit={event => {
+        <form className={`${card} space-y-5 p-5 sm:p-7`} onSubmit={async event => {
           event.preventDefault()
+          if (authPending) return
           const data = new FormData(event.currentTarget)
           const barberName = readText(data, 'barber-name')
           const description = readText(data, 'barber-specialty')
+          const email = readText(data, 'barber-email').toLowerCase()
+          const password = String(data.get('barber-password') ?? '')
+          const lunchStart = String(data.get('lunch-start') ?? '')
+          const lunchEnd = String(data.get('lunch-end') ?? '')
           if (barberName.length < 2 || description.length < 2) { setMessage('Preencha o nome e a especialidade do profissional.'); return }
-          const available = data.has('barber-available')
-          const updated = { name: barberName, description, available, image: barberImage }
-          setTeam(previous => editingBarber === null ? [...previous, updated] : previous.map((item, index) => index === editingBarber ? updated : item))
-          setBusinessTab('team')
-          go('business')
-          setMessage(member ? 'Cadastro do barbeiro atualizado.' : 'Barbeiro cadastrado na equipe.')
+          if (!asOwner && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { setMessage('Informe um e-mail válido para o acesso do barbeiro.'); return }
+          if (!asOwner && (email === businessCredentials?.email || team.some((item, index) => index !== editingBarber && item.email === email))) { setMessage('Este e-mail já está em uso. Use um e-mail diferente para cada acesso.'); return }
+          if (!asOwner && (!member?.digest || password) && password.length < 8) { setMessage(member?.digest ? 'A nova senha precisa ter pelo menos 8 caracteres.' : 'Defina uma senha de acesso com pelo menos 8 caracteres.'); return }
+          if (!lunchStart !== !lunchEnd) { setMessage('Preencha o início e o fim do almoço, ou deixe os dois em branco.'); return }
+          if (lunchStart && lunchStart >= lunchEnd) { setMessage('O almoço precisa começar antes de terminar.'); return }
+          setAuthPending(true)
+          try {
+            const salt = password ? crypto.randomUUID() : member?.salt
+            const digest = password && salt ? await demoPasswordDigest(password, salt) : member?.digest
+            const updated: TeamMember = { name: barberName, description, available: data.has('barber-available'), image: barberImage, email: asOwner ? undefined : email, salt, digest, lunch: lunchStart ? { start: lunchStart, end: lunchEnd } : undefined, lunchLocked: asOwner ? false : !data.has('barber-lunch-allowed'), owner: asOwner || undefined }
+            setTeam(previous => editingBarber === null ? [...previous, updated] : previous.map((item, index) => index === editingBarber ? updated : item))
+            setBusinessTab('team')
+            go('business')
+            setMessage(member ? 'Cadastro do barbeiro atualizado.' : 'Barbeiro cadastrado na equipe.')
+          } catch {
+            setMessage('Não foi possível salvar o acesso nesta prévia. Tente novamente.')
+          } finally {
+            setAuthPending(false)
+          }
         }}>
           <span className="grid size-[52px] place-items-center rounded-[14px] bg-mint"><Icon name="scissors" /></span>
           <div className="space-y-2">
-            <h1 className={heading}>{member ? 'Editar barbeiro' : 'Cadastrar barbeiro'}</h1>
-            <p className="text-muted">Informe como esse profissional vai aparecer para os clientes.</p>
+            <h1 className={heading}>{asOwner ? 'Meu perfil de barbeiro' : member ? 'Editar barbeiro' : 'Cadastrar barbeiro'}</h1>
+            <p className="text-muted">{asOwner ? 'Você usa o mesmo login da barbearia. Aqui define como aparece para os clientes.' : 'Informe como esse profissional vai aparecer para os clientes.'}</p>
           </div>
           <PhotoPicker label="Foto do barbeiro" value={barberImage} onChange={setBarberImage} />
           <Field label="Nome do barbeiro" name="barber-name" icon="person" placeholder="Ex.: Rafael Costa" defaultValue={member?.name} minLength={2} expanded />
@@ -916,8 +1104,29 @@ export default function App() {
             <input name="barber-available" type="checkbox" defaultChecked={member?.available ?? true} className="mt-1 size-5 shrink-0 accent-pine" />
             <span><span className="block font-semibold-weight text-pine">Disponível para novos atendimentos</span><span className="block text-muted">Quando disponível, o profissional aparece na escolha de barbeiro.</span></span>
           </label>
+          {!asOwner && <fieldset className="min-w-0 space-y-4 rounded-[14px] border border-line p-4">
+            <legend className="px-1 font-semibold font-semibold-weight">Acesso do barbeiro</legend>
+            <p className="text-xs text-muted">O barbeiro entra com este e-mail e senha para ver a fila e chamar clientes.</p>
+            <Field label="E-mail do barbeiro" name="barber-email" icon="mail" type="email" placeholder="barbeiro@exemplo.com" defaultValue={member?.email} autoComplete="off" expanded />
+            <div className="space-y-2">
+              <label htmlFor="barber-password" className="block font-medium font-medium-weight text-sm">{member?.digest ? 'Nova senha (deixe em branco para manter)' : 'Senha de acesso'}</label>
+              <input id="barber-password" name="barber-password" type="password" autoComplete="new-password" minLength={8} required={!member?.digest} placeholder="Mínimo de 8 caracteres" className="h-[54px] w-full rounded-[14px] border border-line bg-white px-3.5 text-sm placeholder:text-muted" />
+            </div>
+          </fieldset>}
+          <fieldset className="min-w-0 space-y-3 rounded-[14px] border border-line p-4">
+            <legend className="px-1 font-semibold font-semibold-weight">Horário de almoço</legend>
+            <div className="grid grid-cols-2 gap-3">
+              <label className="space-y-1 text-xs text-muted">Início<input name="lunch-start" type="time" defaultValue={member?.lunch?.start} className="h-12 w-full rounded-[14px] border border-line bg-white px-3 text-sm text-ink" /></label>
+              <label className="space-y-1 text-xs text-muted">Fim<input name="lunch-end" type="time" defaultValue={member?.lunch?.end} className="h-12 w-full rounded-[14px] border border-line bg-white px-3 text-sm text-ink" /></label>
+            </div>
+            {!asOwner && <label className="flex min-h-11 cursor-pointer items-start gap-3 rounded-[14px] bg-mint p-3">
+              <input name="barber-lunch-allowed" type="checkbox" defaultChecked={!member?.lunchLocked} className="mt-1 size-5 shrink-0 accent-pine" />
+              <span><span className="block font-semibold-weight text-pine">Permitir que o barbeiro marque o almoço</span><span className="block text-muted">Desmarque para bloquear: o barbeiro vê o horário, mas não consegue alterar.</span></span>
+            </label>}
+            <p className="text-[11px] text-muted">Durante o almoço, o barbeiro não recebe chamadas e não aparece para novos clientes.</p>
+          </fieldset>
           {message && <p role="alert" className="text-[#982a32]">{message}</p>}
-          <Button type="submit" icon="check">{member ? 'Salvar alterações' : 'Cadastrar barbeiro'}</Button>
+          <Button type="submit" icon="check" disabled={authPending}>{authPending ? 'Salvando…' : member ? 'Salvar alterações' : asOwner ? 'Adicionar meu perfil' : 'Cadastrar barbeiro'}</Button>
         </form>
       </div>
     </div>
@@ -933,14 +1142,19 @@ export default function App() {
       return minutes < 1 ? 'Entrou agora há pouco' : `Aguardando há ${minutes} min`
     }
     const dayIndex = new Date().getDay()
-    const todayHours = settings.hours[dayIndex === 0 ? 2 : dayIndex === 6 ? 1 : 0]
+    const todayHours = settings.hours[(dayIndex + 6) % 7]
     const weekday = new Intl.DateTimeFormat('pt-BR', { weekday: 'long', day: '2-digit', month: 'long' }).format(Date.now()).replace('-feira', '')
     const todayLabel = weekday.charAt(0).toUpperCase() + weekday.slice(1)
-    const available = team.filter(member => member.available).length
+    const available = team.filter(member => member.available && !onLunch(member, clock)).length
+    const nextCallable = waiting.find(ticket => !callBlockReason(ticket, null))
+    const upNext = nextCallable ?? nextCustomer
     const paused = team.length - available
     const top = (title: string) => <header className="flex items-center justify-between pt-6"><p className="font-semibold font-semibold-weight text-lg">{title}</p><span className="rounded-full bg-line/60 px-2.5 py-1 font-semibold font-semibold-weight text-[10px] tracking-wide text-muted">GESTÃO</span></header>
     const banner = message && <p role="status" className="rounded-xl bg-mint p-4 text-pine">{message}</p>
-    const memberChip = (member: TeamMember) => <span className={`rounded-full px-2.5 py-1 font-semibold font-semibold-weight text-[11px] ${member.available ? 'bg-mint text-pine' : 'bg-[#fff6d6] text-[#7a5a00]'}`}>{member.available ? 'Disponível' : 'Pausado'}</span>
+    const memberChip = (member: TeamMember) => {
+      const lunch = onLunch(member, clock)
+      return <span className={`rounded-full px-2.5 py-1 font-semibold font-semibold-weight text-[11px] ${member.available && !lunch ? 'bg-mint text-pine' : 'bg-[#fff6d6] text-[#7a5a00]'}`}>{!member.available ? 'Pausado' : lunch ? 'Em almoço' : 'Disponível'}</span>
+    }
     if (businessTab === 'history') {
       content = <div className="pt-3"><Header title="Histórico" back={() => setBusinessTab('dashboard')} />
         <section className={`${column} space-y-4 pb-8 pt-3`}>
@@ -964,16 +1178,15 @@ export default function App() {
         {shown.length ? <ol className="space-y-3">{shown.map(ticket => <li key={ticket.id} className={`${card} space-y-2.5 p-3.5`}>
           <div className="flex items-center gap-3">
             <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-mint font-semibold font-semibold-weight text-pine">{waiting.indexOf(ticket) + 1}</span>
-            <div className="min-w-0 flex-1"><p className="break-words font-semibold font-semibold-weight">{ticketName(ticket)}</p><p className="text-[11px] text-muted">{waitedLabel(ticket)}</p></div>
+            <div className="min-w-0 flex-1"><p className="break-words font-semibold font-semibold-weight">{ticketName(ticket)}</p><p className="text-[11px] text-muted">{waitedLabel(ticket)} • {ticket.barber === null ? 'Primeiro disponível' : `Escolheu ${team[ticket.barber]?.name ?? 'um barbeiro'}`}</p></div>
             <span className={`shrink-0 rounded-full px-2.5 py-1 font-semibold font-semibold-weight text-[11px] ${ticket.arriving ? 'bg-mint text-pine' : 'bg-canvas text-muted'}`}>{ticket.arriving ? 'Confirmado' : 'Aguardando'}</span>
           </div>
           <div className="grid grid-cols-3 gap-2">
-            <button type="button" disabled={!!serving} aria-label={`Chamar ${ticketName(ticket)}`} onClick={() => changeBusinessTicket(ticket, 'called')} className="min-h-10 rounded-lg bg-green px-2 text-[11px] font-semibold font-semibold-weight text-ink disabled:opacity-40">Chamar</button>
+            <button type="button" aria-label={`Chamar ${ticketName(ticket)}`} onClick={() => callTicket(ticket, null)} className="min-h-10 rounded-lg bg-green px-2 text-[11px] font-semibold font-semibold-weight text-ink">Chamar</button>
             <button type="button" aria-label={`Pular ${ticketName(ticket)}`} onClick={() => skipBusinessTicket(ticket)} className="min-h-10 rounded-lg border border-line bg-white px-2 text-[11px] font-semibold font-semibold-weight hover:bg-canvas">Pular</button>
             <button type="button" aria-label={`Remover ${ticketName(ticket)}`} onClick={() => changeBusinessTicket(ticket, 'cancelled')} className="min-h-10 rounded-lg border border-line bg-white px-2 text-[11px] font-semibold font-semibold-weight text-[#982a32] hover:bg-canvas">Remover</button>
           </div>
         </li>)}</ol> : <p className={`${card} p-5 text-muted`}>{lineFilter === 'confirmed' ? 'Ninguém confirmou presença ainda.' : 'Ainda não há clientes aguardando.'}</p>}
-        {serving && <p className="rounded-xl bg-mint p-3 text-xs text-pine">Há um atendimento em andamento. Conclua-o no Painel para chamar o próximo.</p>}
         <p className="text-center text-[11px] text-muted">Ordem de chegada • Primeiro barbeiro disponível</p>
         {isQa && <div className="space-y-3 border-t border-dashed border-line pt-4">
           <p className="text-center text-[10px] text-muted">Somente na demonstração</p>
@@ -981,7 +1194,7 @@ export default function App() {
             const index = businessTickets.filter(ticket => ticket.customer).length
             const id = ++ticketId.current
             const customer = demoCustomers[index % demoCustomers.length]
-            setTickets(previous => [{ id, customer, shopId: business.id, status: 'waiting', barber: null, service: services[index % services.length].name, time: Date.now(), arriving: index % 2 === 0 }, ...previous])
+            setTickets(previous => [{ id, customer, shopId: business.id, status: 'waiting', barber: team.length > 1 && index % 3 === 2 ? 1 : team.length && index % 3 === 1 ? 0 : null, service: services[index % services.length].name, time: Date.now(), arriving: index % 2 === 0 }, ...previous])
             setMessage(`${customer} entrou na fila de teste.`)
           }}>Adicionar cliente de teste</Button>
           {!business.open && <p className="text-center text-xs text-muted">Reabra a fila em Ajustes para receber novos clientes.</p>}
@@ -995,7 +1208,7 @@ export default function App() {
         {team.length ? <ul className="space-y-3">{team.map((member, index) => <li key={index} className={`${card} space-y-2.5 p-3.5`}>
           <div className="flex items-center gap-3">
             <Photo file={member.image ?? ''} label={member.name} className="size-12 shrink-0 rounded-full" />
-            <div className="min-w-0 flex-1"><p className="break-words font-semibold font-semibold-weight">{member.name}</p><p className="break-words text-xs text-muted">{member.description}</p></div>
+            <div className="min-w-0 flex-1"><p className="break-words font-semibold font-semibold-weight">{member.name}{member.owner ? ' (você)' : ''}</p><p className="break-words text-xs text-muted">{member.description}</p>{member.lunch && <p className="text-[11px] text-muted">Almoço {member.lunch.start}–{member.lunch.end}{member.lunchLocked ? ' • bloqueado para o barbeiro' : ''}</p>}</div>
             {memberChip(member)}
           </div>
           <div className="grid grid-cols-2 gap-2">
@@ -1006,7 +1219,12 @@ export default function App() {
             }} className={`min-h-10 rounded-lg font-semibold font-semibold-weight text-[11px] ${member.available ? 'bg-[#fff6d6] text-[#7a5a00]' : 'bg-mint text-pine'}`}>{member.available ? 'Pausar' : 'Reativar'}</button>
           </div>
         </li>)}</ul> : <p className={`${card} p-5 text-muted`}>Nenhum barbeiro cadastrado. Adicione o primeiro profissional para que os clientes possam escolhê-lo ao entrar na fila.</p>}
-        <Button icon="person" onClick={() => { setEditingBarber(null); setBarberImage(''); go('barberForm') }}>Cadastrar barbeiro</Button>
+        {!team.some(member => member.owner) && <section className={`${card} space-y-3 p-4`}>
+          <h2 className="font-semibold font-semibold-weight">Você também atende?</h2>
+          <p className="text-xs text-muted">Adicione seu perfil de barbeiro para os clientes poderem escolher você e para ter a sua própria fila. Você usa o mesmo login da barbearia.</p>
+          <Button kind="secondary" icon="scissors" onClick={() => { setOwnerForm(true); setEditingBarber(null); setBarberImage(''); go('barberForm') }}>Adicionar meu perfil de barbeiro</Button>
+        </section>}
+        <Button icon="person" onClick={() => { setOwnerForm(false); setEditingBarber(null); setBarberImage(''); go('barberForm') }}>Cadastrar barbeiro</Button>
         <Note icon="clock" title="Uma pausa não tira ninguém da fila.">Novos clientes seguem para os barbeiros disponíveis.</Note>
       </div>
     } else if (businessTab === 'settings') {
@@ -1095,28 +1313,30 @@ export default function App() {
             <p className="font-bold font-bold-weight text-3xl">{item.value}</p><p className="text-[11px] text-muted">{item.detail}</p>
           </div>)}
         </section>
-        {serving ? <section className="space-y-3 rounded-[20px] bg-ink p-5 text-white">
-          <p className="text-[11px] text-white/70">{serving.status === 'called' ? 'Cliente chamado' : 'Em atendimento'}</p>
-          <p className="break-words font-bold font-bold-weight text-2xl">{ticketName(serving)}</p>
-          <p className="text-xs text-white/70">{serving.service} • {barberName(serving)}</p>
-          {serving.status === 'called' && <Button icon="check" onClick={() => changeBusinessTicket(serving, 'serving')}>Iniciar atendimento</Button>}
-          {serving.status === 'serving' && <Button icon="check" onClick={() => changeBusinessTicket(serving, 'done')}>Concluir atendimento</Button>}
-          <button type="button" onClick={() => setModal('businessCancel')} className="min-h-11 w-full font-semibold font-semibold-weight text-sm text-white/80">Cancelar atendimento</button>
-        </section> : <section className="space-y-3 rounded-[20px] bg-ink p-5 text-white">
+        {activeTickets.map(ticket => <section key={ticket.id} className="space-y-3 rounded-[20px] bg-ink p-5 text-white">
+          <p className="text-[11px] text-white/70">{ticket.status === 'called' ? 'Cliente chamado' : 'Em atendimento'} • com {barberName(ticket)}</p>
+          <p className="break-words font-bold font-bold-weight text-2xl">{ticketName(ticket)}</p>
+          <p className="text-xs text-white/70">{ticket.service}</p>
+          {ticket.status === 'called' && <Button icon="check" onClick={() => changeBusinessTicket(ticket, 'serving')}>Iniciar atendimento</Button>}
+          {ticket.status === 'serving' && <Button icon="check" onClick={() => changeBusinessTicket(ticket, 'done')}>Concluir atendimento</Button>}
+          <button type="button" onClick={() => { setCancelTicketId(ticket.id); setModal('businessCancel') }} className="min-h-11 w-full font-semibold font-semibold-weight text-sm text-white/80">Cancelar atendimento</button>
+        </section>)}
+        <section className="space-y-3 rounded-[20px] bg-ink p-5 text-white">
           <p className="text-[11px] text-white/70">Próximo da fila</p>
-          {nextCustomer ? <>
-            <p className="break-words font-bold font-bold-weight text-2xl">{ticketName(nextCustomer)}</p>
-            <p className="text-xs text-white/70">{waitedLabel(nextCustomer)} • {nextCustomer.arriving ? 'Presença confirmada' : 'Presença não confirmada'}</p>
-            <Button icon="bell" onClick={() => changeBusinessTicket(nextCustomer, 'called')}>Chamar Próximo</Button>
+          {upNext ? <>
+            <p className="break-words font-bold font-bold-weight text-2xl">{ticketName(upNext)}</p>
+            <p className="text-xs text-white/70">{waitedLabel(upNext)} • {upNext.barber === null ? 'Primeiro barbeiro disponível' : `Escolheu ${team[upNext.barber]?.name ?? 'um barbeiro'}`}{upNext.arriving ? ' • Presença confirmada' : ''}</p>
+            {nextCallable ? <Button icon="bell" onClick={() => callTicket(nextCallable, null)}>Chamar Próximo</Button> : <p className="rounded-xl bg-white/10 p-3 text-xs">{callBlockReason(upNext, null)}</p>}
           </> : <>
             <p className="font-bold font-bold-weight text-xl">Ninguém na fila</p>
             <p className="text-xs text-white/70">Quando alguém entrar, aparece aqui.{isQa ? ' Para testar, adicione um cliente na aba Fila.' : ''}</p>
           </>}
-        </section>}
+        </section>
         <section className={`${card} space-y-3 p-4`}>
-          <div className="flex items-center justify-between gap-2"><h2 className="font-semibold font-semibold-weight">Equipe de hoje</h2><span className="text-[11px] text-pine">{available} {available === 1 ? 'disponível' : 'disponíveis'}{paused ? ` • ${paused} ${paused === 1 ? 'pausado' : 'pausados'}` : ''}</span></div>
+          <div className="flex items-center justify-between gap-2"><h2 className="font-semibold font-semibold-weight">Equipe de hoje</h2><span className="text-[11px] text-pine">{available} {available === 1 ? 'disponível' : 'disponíveis'}{paused ? ` • ${paused} fora agora` : ''}</span></div>
           {team.length ? <ul className="space-y-2">{team.map((member, index) => <li key={index} className="flex items-center gap-3"><Photo file={member.image ?? ''} label={member.name} className="size-9 shrink-0 rounded-full" /><span className="min-w-0 flex-1 break-words text-xs font-semibold font-semibold-weight">{member.name}</span>{memberChip(member)}</li>)}</ul> : <p className="text-xs text-muted">Cadastre seus barbeiros na aba Barbeiros.</p>}
         </section>
+        {team.some(member => member.owner) && <Button kind="secondary" icon="scissors" onClick={() => { setBarberSession(team.findIndex(member => member.owner)); setBarberTab('queue'); go('barberArea') }}>Abrir minha fila de barbeiro</Button>}
         <button type="button" onClick={() => { setBusinessTab('history'); setMessage('') }} className="min-h-11 w-full rounded-xl border border-line bg-white font-semibold font-semibold-weight hover:bg-mint">Ver histórico de atendimentos</button>
       </div>
     }
@@ -1259,6 +1479,7 @@ export default function App() {
       { icon: 'shield', title: 'Segurança', detail: 'Como seus dados são tratados', action: () => setModal('security') },
       { icon: 'help', title: 'Ajuda', detail: 'Pode contar com a gente', action: () => setModal('help') },
       { icon: 'scissors', title: 'Acessar como barbearia', detail: 'Painel de gestão da fila', action: () => openBusinessLogin('profile') },
+      { icon: 'person', title: 'Acessar como barbeiro', detail: 'Sua fila e seu horário de almoço', action: () => go('barberLogin') },
     ]
     content = <section className={`${column} space-y-5 pb-10 pt-6`}>
       <div className="flex items-center justify-between"><h1 className="font-semibold font-semibold-weight text-lg">Seu perfil</h1><button type="button" onClick={() => go('editProfile')} className="min-h-11 px-1 font-semibold font-semibold-weight text-pine">Editar</button></div>
@@ -1304,6 +1525,7 @@ export default function App() {
   }
 
   const modalTitles = { filter: 'Filtrar barbearias', location: 'Sua região', recover: 'Recuperar senha', cancel: 'Sair da fila?', businessCancel: 'Cancelar atendimento?', logout: 'Sair da demonstração?', rate: 'Avaliar experiência', security: 'Segurança', help: 'Ajuda' }
+  const showBarberNav = page === 'barberArea' && barberSession !== null && !!team[barberSession]
   const showBusinessNav = page === 'business' && !!business && businessSignedIn
   const businessNavTab = businessTab === 'history' ? 'dashboard' : businessTab
   const businessNavTabs: { id: BusinessTab; label: string; glyph?: 'grid' | 'sliders'; icon?: IconName }[] = [
@@ -1327,13 +1549,20 @@ export default function App() {
         </button>)}
       </div>
     </nav>}
+    {showBarberNav && <nav aria-label="Navegação do barbeiro" className="sticky bottom-0 border-t border-line bg-white pb-[env(safe-area-inset-bottom)]">
+      <div className="mx-auto grid w-full max-w-[550px] grid-cols-2">
+        {([{ id: 'queue', label: 'Minha fila', icon: 'list' }, { id: 'lunch', label: 'Almoço', icon: 'clock' }] as const).map(tab => <button key={tab.id} onClick={() => { setBarberTab(tab.id); setMessage('') }} aria-current={barberTab === tab.id ? 'page' : undefined} className={`flex min-h-[72px] flex-col items-center justify-center gap-1 rounded-xl px-0.5 py-2 text-[10px] ${barberTab === tab.id ? 'font-semibold font-semibold-weight text-pine' : 'text-muted hover:text-pine'}`}>
+          <span className={`grid h-[30px] w-12 place-items-center rounded-full ${barberTab === tab.id ? 'bg-mint' : ''}`}><Icon name={tab.icon} /></span>{tab.label}
+        </button>)}
+      </div>
+    </nav>}
     {modal && <Dialog title={modalTitles[modal]} onClose={close}>
       {modal === 'filter' && <div className="space-y-2">{[{ id: 'near', text: 'Mais próximas' }, { id: 'wait', text: 'Menor tempo de espera' }, { id: 'saved', text: 'Somente salvas' }].map(option => <button key={option.id} aria-pressed={filter === option.id} onClick={() => { setFilter(option.id); close() }} className={`flex min-h-11 w-full items-center justify-between gap-2 rounded-xl border px-3 text-left ${filter === option.id ? 'border-pine bg-mint' : 'border-line'}`}>{option.text}{filter === option.id && <Icon name="selected" />}</button>)}</div>}
       {modal === 'location' && <div className="space-y-4"><p className="text-muted">As barbearias de exemplo ficam em Vila Mariana. Uma barbearia cadastrada nesta sessão aparece na lista com o bairro informado.</p><Button icon="check" onClick={close}>Voltar à lista</Button></div>}
       {modal === 'recover' && <div className="space-y-4"><p className="text-muted">O acesso é simulado; nenhum código é enviado. Você pode voltar e usar um telefone fictício com qualquer senha para entrar.</p><Button onClick={close}>Voltar ao acesso</Button></div>}
       {modal === 'cancel' && <div className="space-y-3"><p className="text-muted">Você perderá sua posição. Se entrar novamente, irá para o fim da fila.</p><Button kind="secondary" onClick={close}>Continuar na fila</Button><Button kind="danger" onClick={() => { if (active) { updateTicket(active, 'cancelled'); notify('Você saiu da fila.'); setMessage('Você saiu da fila.') } close() }}>Confirmar saída</Button></div>}
-      {modal === 'businessCancel' && <div className="space-y-3"><p className="text-muted">O atendimento será removido da fila e registrado no histórico como cancelado.</p><Button kind="secondary" onClick={close}>Manter atendimento</Button><Button kind="danger" onClick={() => { if (serving) changeBusinessTicket(serving, 'cancelled'); close() }}>Confirmar cancelamento</Button></div>}
-      {modal === 'logout' && <div className="space-y-3"><p className="text-muted">{isQa ? 'O histórico, os favoritos, a fila ativa e a barbearia cadastrada nesta sessão serão apagados.' : 'O histórico, os favoritos e a fila ativa desta sessão serão apagados.'}</p><Button kind="secondary" onClick={close}>Continuar na demonstração</Button><Button kind="danger" onClick={() => { setTickets([]); setBusinessSignedIn(false); setEditingBarber(null); setBusinessTab('dashboard'); setAvatar(''); setBarberImage(''); setEditingHours(false); setLineFilter('all'); if (isQa) { setShops(initialShops); setShopId(0); setBusinessId(null); setBusinessCredentials(null); setTeam([]); setSettings(defaultSettings); setBusinessPhotos([]); setCounts(initialShops.map(item => item.count)) } setAlerts([]); setUnread(false); setFavorites([]); setFilter('near'); setName('João'); close(); go('login') }}>Confirmar saída</Button></div>}
+      {modal === 'businessCancel' && <div className="space-y-3"><p className="text-muted">O atendimento será removido da fila e registrado no histórico como cancelado.</p><Button kind="secondary" onClick={close}>Manter atendimento</Button><Button kind="danger" onClick={() => { const target = tickets.find(row => row.id === cancelTicketId); if (target) changeBusinessTicket(target, 'cancelled'); setCancelTicketId(null); close() }}>Confirmar cancelamento</Button></div>}
+      {modal === 'logout' && <div className="space-y-3"><p className="text-muted">{isQa ? 'O histórico, os favoritos, a fila ativa e a barbearia cadastrada nesta sessão serão apagados.' : 'O histórico, os favoritos e a fila ativa desta sessão serão apagados.'}</p><Button kind="secondary" onClick={close}>Continuar na demonstração</Button><Button kind="danger" onClick={() => { setTickets([]); setBusinessSignedIn(false); setBarberSession(null); setEditingBarber(null); setBusinessTab('dashboard'); setAvatar(''); setBarberImage(''); setEditingHours(false); setLineFilter('all'); if (isQa) { setShops(initialShops); setShopId(0); setBusinessId(null); setBusinessCredentials(null); setTeam([]); setSettings(defaultSettings); setBusinessPhotos([]); setCounts(initialShops.map(item => item.count)) } setAlerts([]); setUnread(false); setFavorites([]); setFilter('near'); setName('João'); close(); go('login') }}>Confirmar saída</Button></div>}
       {modal === 'rate' && <div className="space-y-4"><p className="text-muted">Como foi seu atendimento?</p><div className="flex justify-center gap-1" role="radiogroup" aria-label="Nota">{[1, 2, 3, 4, 5].map(n => <button key={n} type="button" role="radio" aria-checked={stars === n} aria-label={`${n} de 5`} onClick={() => setStars(n)} className={`grid size-12 place-items-center rounded-xl text-3xl ${n <= stars ? 'text-[#f5b301]' : 'text-line'}`}>★</button>)}</div><Button disabled={!stars} onClick={sendRating}>Enviar avaliação</Button></div>}
       {modal === 'security' && <div className="space-y-4"><p className="text-muted">Esta é uma demonstração: os dados ficam apenas na memória do navegador e somem ao recarregar a página. Nada é enviado para um servidor.</p><Button onClick={close}>Entendi</Button></div>}
       {modal === 'help' && <div className="space-y-4"><ol className="list-decimal space-y-1 pl-5 text-muted"><li>Escolha uma barbearia e o serviço.</li><li>Entre na fila e acompanhe sua posição.</li><li>Avise quando estiver a caminho e confirme sua chegada.</li></ol><p className="text-muted">Dúvidas sobre um atendimento? Ligue para a barbearia pelo telefone da tela de detalhes.</p><Button onClick={close}>Fechar</Button></div>}
